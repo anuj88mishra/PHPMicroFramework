@@ -52,7 +52,6 @@ if (DEBUG) {
         $htmlClass->notifyMessage = $_SESSION['FERROR']; 
         echo "<div class='$htmlClass->notifyClass'><button class='delete'></button>$htmlClass->notifyMessage</div>"; 
         $_SESSION['FERROR'] = null; 
-        exit();
     }
     // Non-Fatal Errors/ Warnings to assist the user, further processing shall continue
     if (isset($_SESSION['NFERROR'])) { 

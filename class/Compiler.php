@@ -11,7 +11,7 @@ class Compiler {
     public function compile($moduleID) {
         $module = $this->conn->SQLFetchRow("SELECT * FROM crud_modules WHERE id = ?", $moduleID);
         if (!$module) {
-            return ["status" => false, "message" => "Module not found."];
+            return ["status" => false, "message" => ERR['NOT_FOUND']];
         }
 
         $configData = json_decode($module['config'], true);
@@ -20,6 +20,8 @@ class Compiler {
         $customActions = $configData['custom_actions'] ?? [];
         $tableName = $module['table_name'];
         $moduleName = $module['module_name'];
+        $defaultWhere = trim($module['default_where'] ?? '');
+        $defaultSort = trim($module['default_sort'] ?? '');
 
         $colMetadata = $this->conn->getTableColumns($tableName);
         $autoCols = [];
@@ -31,9 +33,30 @@ class Compiler {
             }
         }
 
+        $actualColumns = array_column($colMetadata, 'Field');
         $selectFields = array_keys(array_filter($fields, function($f) { return isset($f['show_table']); }));
-        if (!in_array('id', $selectFields)) { $queryFields = array_merge(['id'], $selectFields); } else { $queryFields = $selectFields; }
-        $selectSql = "SELECT " . implode(', ', $queryFields) . " FROM $tableName";
+        $queryFields = $selectFields;
+        if (in_array('id', $actualColumns) && !in_array('id', $selectFields)) {
+            $queryFields = array_merge(['id'], $selectFields);
+        }
+
+        // Build Joins and Select Columns
+        $selectCols = [];
+        $joinsSql = "";
+        foreach ($queryFields as $f) {
+            if (isset($fields[$f]['join_table']) && !empty($fields[$f]['join_table']) && !empty($fields[$f]['join_display'])) {
+                $jTable = $fields[$f]['join_table'];
+                $jKey = $fields[$f]['join_key'] ?? 'id';
+                $jDisplay = $fields[$f]['join_display'];
+                $alias = $jTable . "_" . $f;
+                $joinsSql .= " LEFT JOIN $jTable AS $alias ON $tableName.$f = $alias.$jKey ";
+                $selectCols[] = "$tableName.$f";
+                $selectCols[] = "$alias.$jDisplay AS {$f}_display";
+            } else {
+                $selectCols[] = "$tableName.$f";
+            }
+        }
+        $selectSql = "SELECT " . implode(', ', $selectCols) . " FROM $tableName $joinsSql";
 
         $filteredFields = array_filter(array_keys($fields), function($k) use ($autoCols) {
             return !in_array($k, $autoCols);
@@ -43,29 +66,78 @@ class Compiler {
         $insertParam = implode('~', $filteredFields);
 
         $setClause = implode(' = ?, ', $filteredFields) . ' = ?';
-        $updateSql = "UPDATE $tableName SET $setClause WHERE id = ?";
-        $updateParam = implode('~', $filteredFields) . "~edit_id";
+        $updateSql = "";
+        $updateParam = "";
+        if (in_array('id', $actualColumns)) {
+            $updateSql = "UPDATE $tableName SET $setClause WHERE id = ?";
+            $updateParam = implode('~', $filteredFields) . "~edit_id";
+        }
+
+        $virtualColumns = $configData['virtual_columns'] ?? [];
+        $varVirtualColumns = var_export($virtualColumns, true);
 
         $varAutoCols = var_export($autoCols, true);
+        
+        // Generate FORM HTML during compile-time
+        $formHtml = "<form method='POST' enctype='" . (str_contains($generatedCode ?? '', 'multipart/form-data') ? 'multipart/form-data' : '') . "'>";
+        $formHtml .= "<div class='card mb-5'><div class='card-header'><p class='card-header-title'>Manage $moduleName</p></div><div class='card-content'>";
+        
+        foreach ($fields as $key => $val) {
+            if (in_array($key, $autoCols)) continue;
+            $type = $val['type'] ?? 'text';
+            $label = $val['label'] ?? $key;
+            
+            $formHtml .= "<div class='field'><label class='label'>$label</label><div class='control'>";
+            if ($type == 'textarea') {
+                $formHtml .= "<textarea class='textarea' name='$key'><?= htmlspecialchars(\$currentData['$key'] ?? '') ?></textarea>";
+            } elseif ($type == 'select') {
+                $formHtml .= "<div class='select is-fullwidth'><select name='$key'>";
+                $options_def = $val['options'] ?? '';
+                if (stripos($options_def, 'select') === 0) {
+                    // Dynamic options need to be fetched at runtime in the generated file
+                    $formHtml .= "<?php 
+                        \$optData = \$conn->SQLCursor(\"$options_def\");
+                        if (\$optData) {
+                            foreach (\$optData as \$row) {
+                                \$keys = array_keys(\$row);
+                                \$val = \$row[\$keys[0]];
+                                \$lbl = \$row[\$keys[1]] ?? \$val;
+                                \$sel = (isset(\$currentData['$key']) && \$currentData['$key'] == \$val) ? 'selected' : '';
+                                echo \"<option value='\$val' \$sel>\$lbl</option>\";
+                            }
+                        }
+                    ?>";
+                } else {
+                    foreach (explode(',', $options_def) as $opt) {
+                        $opt = trim($opt);
+                        $formHtml .= "<option value='$opt' <?= (isset(\$currentData['$key']) && \$currentData['$key'] == '$opt') ? 'selected' : '' ?>>$opt</option>";
+                    }
+                }
+                $formHtml .= "</select></div>";
+            } else {
+                $formHtml .= "<input class='input' type='$type' name='$key' value='<?= htmlspecialchars(\$currentData['$key'] ?? '') ?>'>";
+            }
+            $formHtml .= "</div></div>";
+        }
+        $formHtml .= "<div class='field is-grouped'><div class='control'><button type='submit' name='submit' class='button is-link'>Save $moduleName</button></div></div>";
+        $formHtml .= "</div></div></form>";
+
         $generatedCode = "<?php
-require_once __DIR__.'/../template/headerAuth.php';
-require_once BASE_DIR.'class/Gen.php';
+require_once __DIR__.'/../../template/headerAuth.php';
+require_once BASE_DIR.'class/Conn.php';
 
 \$conn = new Conn();
 \$moduleID = " . (int)$moduleID . ";
 \$autoCols = $varAutoCols;
-\$gen = new Gen();
-\$gen->sql = '';
-\$gen->param = '';
 \$permissions = " . var_export($permissions, true) . ";
 \$customActions = " . var_export($customActions, true) . ";
 \$isEditing = isset(\$_GET['edit']) && isset(\$permissions['allow_edit']);
 \$isAdding = isset(\$_GET['add']) && isset(\$permissions['allow_add']);
 
-// RBAC Check: Ensure user has a role that is mapped to this module
+// RBAC Check
 if (empty(\$_SESSION['ROLE_IDS'])) {
-    \$_SESSION['NOTIFYMESSAGE'] = \"Access Denied: No roles assigned.\";
-    \$_SESSION['NOTIFYCLASS'] = \"notification is-danger\";
+    \$_SESSION['NOTIFYMESSAGE'] = ERR['ACCESS_DENIED'];
+    \$_SESSION['NOTIFYCLASS'] = 'notification is-danger';
     header(\"Location: \" . BASE_URL . \"index.php\");
     exit();
 }
@@ -74,197 +146,144 @@ if (empty(\$_SESSION['ROLE_IDS'])) {
 \$authCheck = \$conn->SQLFetch(\"SELECT count(1) FROM role_modules WHERE module_id = ? AND role_id IN (\$placeholders)\", \$moduleID . \"~\" . implode('~', \$roleIds));
 
 if (\$authCheck == 0) {
-    \$_SESSION['NOTIFYMESSAGE'] = \"Unauthorized access to this module.\";
-    \$_SESSION['NOTIFYCLASS'] = \"notification is-danger\";
+    \$_SESSION['NOTIFYMESSAGE'] = ERR['ACCESS_DENIED'];
+    \$_SESSION['NOTIFYCLASS'] = 'notification is-danger';
     header(\"Location: \" . BASE_URL . \"index.php\");
     exit();
 }
 
-\$genFields = " . var_export($fields, true) . ";
-foreach (\$genFields as \$key => \$val) {
-    if (in_array(\$key, \$autoCols)) continue;
-    if (\$val['type'] == 'file') {
-        \$gen->formEnctype = 'multipart/form-data';
-    }
-    \$gen->fields[\$key] = [
-        'type' => \$val['type'],
-        'label' => \$val['label'],
-        'attributes' => ['required' => 'required']
-    ];
-    \$options_def = \$val['options'] ?? '';
-    if (!empty(\$options_def)) {
-        if (\$val['type'] == 'select') {
-            if (stripos(\$options_def, 'select') === 0) {
-                // Execute SQL query for options
-                \$optData = \$conn->SQLCursor(\$options_def);
-                \$optArr = [];
-                if (is_array(\$optData)) {
-                    foreach(\$optData as \$row) {
-                        \$keys = array_keys(\$row);
-                        if (count(\$keys) >= 2) {
-                            \$optArr[\$row[\$keys[0]]] = \$row[\$keys[1]];
-                        } else {
-                            \$optArr[\$row[\$keys[0]]] = \$row[\$keys[0]];
-                        }
-                    }
-                }
-                \$gen->fields[\$key]['options'] = \$optArr;
-            } else {
-                \$optArr = [];
-                foreach(explode(',', \$options_def) as \$e) {
-                    \$e = trim(\$e);
-                    \$optArr[\$e] = \$e;
-                }
-                \$gen->fields[\$key]['options'] = \$optArr;
-            }
-        } else {
-            \$def = \$options_def;
-            if (\$def === '{USER}' || \$def === '{UPDATE_USER}') \$def = \$_SESSION['USER'] ?? '';
-            elseif (\$def === '{DATE}' || \$def === '{UPDATE_DATE}') \$def = date('Y-m-d');
-            elseif (\$def === '{DATETIME}' || \$def === '{UPDATE_DATETIME}') \$def = date('Y-m-d H:i:s');
-            
-            if (\$isAdding) {
-                \$gen->fields[\$key]['attributes']['value'] = \$def;
-                if (stripos(\$options_def, '{UPDATE_') !== false || stripos(\$options_def, '{USER}') !== false || stripos(\$options_def, '{DATE}') !== false) {
-                    \$gen->fields[\$key]['attributes']['readonly'] = 'readonly';
-                }
-            } elseif (\$isEditing && stripos(\$options_def, '{UPDATE_') !== false) {
-                \$gen->fields[\$key]['attributes']['value'] = \$def;
-                \$gen->fields[\$key]['attributes']['readonly'] = 'readonly';
-            }
-        }
-    }
-}
-
-echo \"<div class='level'>\";
-echo \"<div class='level-left'><h1 class='title'>" . addslashes($moduleName) . "</h1></div>\";
+echo \"<div class='level'><div class='level-left'><h1 class='title'>$moduleName</h1></div>\";
 if (isset(\$permissions['allow_add']) && !\$isEditing && !\$isAdding) {
     echo \"<div class='level-right'><a href='\" . basename(__FILE__) . \"?add' class='button is-primary'>Add New</a></div>\";
 }
 echo \"</div>\";
 
-if (\$isAdding) {
-    \$gen->sql = \"" . addslashes($insertSql) . "\";
-    \$gen->param = \"" . addslashes($insertParam) . "\";
-    \$gen->formTitle = \"Manage " . addslashes($moduleName) . "\";
+if (\$isAdding || \$isEditing) {
     if (isset(\$_POST['submit'])) {
-        foreach (\$genFields as \$key => \$val) {
-            if (\$val['type'] == 'file' && isset(\$_FILES[\$key]) && \$_FILES[\$key]['error'] == UPLOAD_ERR_OK) {
-                \$uploadDir = __DIR__ . '/../uploads/';
-                if (!is_dir(\$uploadDir)) mkdir(\$uploadDir, 0755, true);
-                \$filename = time() . '_' . basename(\$_FILES[\$key]['name']);
-                if (move_uploaded_file(\$_FILES[\$key]['tmp_name'], \$uploadDir . \$filename)) {
-                    \$_POST[\$key] = 'uploads/' . \$filename;
-                }
+        // Handle MD5 for password fields
+        foreach (" . var_export($fields, true) . " as \$k => \$v) {
+            if ((\$v['type'] ?? '') == 'password' && !empty(\$_POST[\$k])) {
+                \$_POST[\$k] = md5(\$_POST[\$k]);
             }
         }
-    }
-    echo \$gen->form();
-    echo \"<div class='mt-4'><a href='\" . basename(__FILE__) . \"' class='button is-light'>Back to List</a></div>\";
-} elseif (\$isEditing) {
-    \$editId = \$_GET['edit'];
-    \$currentData = \$conn->SQLFetchRow(\"SELECT * FROM " . addslashes($tableName) . " WHERE id = ?\", \$editId);
-    
-    \$gen->sql = \"" . addslashes($updateSql) . "\";
-    \$gen->param = \"" . addslashes($updateParam) . "\";
-    \$gen->fields['edit_id'] = [
-        'type' => 'text',
-        'label' => 'ID (Hidden)',
-        'attributes' => ['value' => \$editId, 'readonly' => 'readonly', 'style' => 'display:none;']
-    ];
 
-    foreach (\$genFields as \$key => \$val) {
-        if (in_array(\$key, \$autoCols)) continue;
-        if (!isset(\$gen->fields[\$key]['attributes']['readonly']) && isset(\$currentData[\$key])) {
-            \$gen->fields[\$key]['attributes']['value'] = \$currentData[\$key];
-        }
-    }
-    
-    if (isset(\$_POST['submit'])) {
-        foreach (\$genFields as \$key => \$val) {
-            if (\$val['type'] == 'file') {
-                if (isset(\$_FILES[\$key]) && \$_FILES[\$key]['error'] == UPLOAD_ERR_OK) {
-                    \$uploadDir = __DIR__ . '/../uploads/';
-                    if (!is_dir(\$uploadDir)) mkdir(\$uploadDir, 0755, true);
-                    \$filename = time() . '_' . basename(\$_FILES[\$key]['name']);
-                    if (move_uploaded_file(\$_FILES[\$key]['tmp_name'], \$uploadDir . \$filename)) {
-                        \$_POST[\$key] = 'uploads/' . \$filename;
-                    }
-                } else {
-                    \$_POST[\$key] = \$currentData[\$key] ?? '';
+        if (\$isAdding) {
+            \$sql = \"" . addslashes($insertSql) . "\";
+            \$paramString = \"" . addslashes($insertParam) . "\";
+            \$actualParams = [];
+            foreach (explode('~', \$paramString) as \$p) \$actualParams[] = \$_POST[\$p] ?? '';
+            \$res = \$conn->ExecSQL(\$sql, implode('~', \$actualParams));
+            if (\$res) { \$_SESSION['NOTIFYMESSAGE'] = ERR['SAVE_SUCCESS']; \$_SESSION['NOTIFYCLASS'] = 'notification is-success'; header('Location: '.basename(__FILE__)); exit(); }
+        } else {
+            \$editId = \$_GET['edit'];
+            \$currentData = \$conn->SQLFetchRow(\"SELECT * FROM $tableName WHERE id = ?\", \$editId);
+            foreach (" . var_export($fields, true) . " as \$k => \$v) {
+                if ((\$v['type'] ?? '') == 'password' && empty(\$_POST[\$k])) {
+                    \$_POST[\$k] = \$currentData[\$k] ?? '';
                 }
             }
+            \$sql = \"" . addslashes($updateSql) . "\";
+            \$paramString = \"" . addslashes($updateParam) . "\";
+            \$actualParams = [];
+            foreach (explode('~', \$paramString) as \$p) {
+                if (\$p == 'edit_id') \$actualParams[] = \$editId;
+                else \$actualParams[] = \$_POST[\$p] ?? '';
+            }
+            \$res = \$conn->ExecSQL(\$sql, implode('~', \$actualParams));
+            if (\$res) { \$_SESSION['NOTIFYMESSAGE'] = ERR['UPDATE_SUCCESS']; \$_SESSION['NOTIFYCLASS'] = 'notification is-success'; header('Location: '.basename(__FILE__)); exit(); }
         }
     }
     
-    \$gen->formTitle = \"Edit " . addslashes($moduleName) . "\";
-    echo \$gen->form();
-    echo \"<div class='mt-4'><a href='\" . basename(__FILE__) . \"' class='button is-light'>Cancel & Back to List</a></div>\";
+    if (\$isEditing) {
+        \$editId = \$_GET['edit'];
+        \$currentData = \$conn->SQLFetchRow(\"SELECT * FROM $tableName WHERE id = ?\", \$editId);
+    }
+    ?>
+    $formHtml
+    <div class='mt-4'><a href='<?= basename(__FILE__) ?>' class='button is-light'>Back to List</a></div>
+    <?php
 } else {
+    // 1. Pagination & Search Logic
+    \$pg = \$_GET['pg'] ?? 1; \$limit = 20; \$offset = (\$pg - 1) * \$limit;
+    \$srch = \$_GET['srch'] ?? '';
+    \$sqlWhere = ''; \$srchParams = [];
+    if (\$srch) {
+        \$searchCols = " . var_export($selectFields, true) . ";
+        \$sqlWhere = \" WHERE ( \";
+        foreach (\$searchCols as \$idx => \$sc) {
+            (\$idx == 0) ? '' : \$sqlWhere .= \" OR \";
+            \$sqlWhere .= \"CAST(\$sc AS CHAR) LIKE ?\";
+            \$srchParams[] = '%'.\$srch.'%';
+        }
+        \$sqlWhere .= \" ) \";
+    }
+    
     \$selectSql = \"" . addslashes($selectSql) . "\";
-    \$tableData = \$conn->SQLCursor(\$selectSql);
-    \$gen->sql = \$selectSql;
-    \$gen->fields = [];
-    \$selectFields = " . var_export($selectFields, true) . ";
-    foreach (\$selectFields as \$sf) {
-        \$gen->fields[\$sf] = \$genFields[\$sf]['label'] ?? \$sf;
+    \$defaultWhere = \"" . addslashes($defaultWhere) . "\";
+    \$defaultSort = \"" . addslashes($defaultSort) . "\";
+    
+    if (\$srch) {
+        \$searchCols = " . var_export($selectFields, true) . ";
+        \$sqlWhere = \" WHERE ( \";
+        foreach (\$searchCols as \$idx => \$sc) {
+            (\$idx == 0) ? '' : \$sqlWhere .= \" OR \";
+            \$sqlWhere .= \"CAST(\$sc AS CHAR) LIKE ?\";
+            \$srchParams[] = '%'.\$srch.'%';
+        }
+        \$sqlWhere .= \" ) \";
     }
 
-    if (\$tableData === 0) \$tableData = [];
-?>
-    <table class=\"table is-fullwidth is-striped is-hoverable\">
-        <thead>
+    if (\$defaultWhere) {
+        if (\$sqlWhere) \$sqlWhere = str_replace(\"WHERE\", \"WHERE (\$defaultWhere) AND \", \$sqlWhere);
+        else \$sqlWhere = \" WHERE \$defaultWhere \";
+    }
+    
+    // Sort logic
+    \$sort = \$_GET['sort'] ?? '';
+    \$order = \$_GET['order'] ?? 'ASC';
+    \$sqlOrder = '';
+    if (\$sort) {
+        \$sqlOrder = \" ORDER BY \$sort \$order \";
+    } elseif (\$defaultSort) {
+        \$sqlOrder = \" ORDER BY \$defaultSort \";
+    }
+
+    \$data = \$conn->SQLCursor(\$selectSql . \$sqlWhere . \$sqlOrder . \" LIMIT \$limit OFFSET \$offset\", implode('~', \$srchParams));
+    \$totalCount = \$conn->SQLFetch(\"SELECT count(1) FROM $tableName \" . \$sqlWhere, implode('~', \$srchParams));
+
+    ?>
+    <div class='box is-light mt-4'><form method='GET' class='field has-addons'><div class='control is-expanded'><input class='input' type='text' name='srch' placeholder='Search...' value='<?= htmlspecialchars(\$srch) ?>'></div><div class='control'><button class='button is-info' type='submit'>Search</button></div></form></div>
+    <div class='table-container'><table class='table is-fullwidth is-striped'><thead><tr>
+        <?php foreach (" . var_export($selectFields, true) . " as \$sf) echo \"<th>\".ucfirst(\$sf).\"</th>\"; ?>
+        <th>Actions</th></tr></thead><tbody>
+        <?php if (\$data): foreach (\$data as \$row): ?>
             <tr>
-                <?php foreach (\$gen->fields as \$f): ?><th><?= is_array(\$f) ? \$f['label'] : \$f ?></th><?php endforeach; ?>
-                <th>Actions</th>
+                <?php foreach (" . var_export($selectFields, true) . " as \$sf): 
+                    \$val = \$row[\$sf . '_display'] ?? \$row[\$sf] ?? '';
+                    echo \"<td>\" . htmlspecialchars(\$val) . \"</td>\";
+                endforeach; ?>
+                <td><div class='buttons'>
+                    <?php if (isset(\$permissions['allow_edit'])): ?><a href='?edit=<?= \$row['id'] ?>' class='button is-small is-link is-light'>Edit</a><?php endif; ?>
+                    <?php if (isset(\$permissions['allow_delete'])): ?><a href='?delete=<?= \$row['id'] ?>' class='button is-small is-danger is-light' onclick='return confirm(\"Del?\")'>Del</a><?php endif; ?>
+                </div></td>
             </tr>
-        </thead>
-        <tbody>
-            <?php foreach (\$tableData as \$row): ?>
-                <tr>
-                    <?php foreach (\$selectFields as \$sf): ?>
-                        <td><?= \$row[\$sf] ?></td>
-                    <?php endforeach; ?>
-                    <td>
-                        <div class=\"buttons\">
-                            <?php if (isset(\$permissions['allow_edit'])): ?>
-                                <a href=\"<?= basename(__FILE__) ?>?edit=<?= \$row['id'] ?>\" class=\"button is-small is-link is-light\">Edit</a>
-                            <?php endif; ?>
-                            
-                            <?php if (isset(\$permissions['allow_delete'])): ?>
-                                <a href=\"<?= basename(__FILE__) ?>?delete=<?= \$row['id'] ?>\" class=\"button is-small is-danger is-light\" onclick=\"return confirm('Delete record?')\">Del</a>
-                            <?php endif; ?>
-
-                            <?php foreach (\$customActions as \$action): 
-                                if (empty(\$action['label'])) continue;
-                                \$trigger = \$action['trigger'];
-                                foreach (\$row as \$col_name => \$col_val) {
-                                    \$trigger = str_replace('{'.\$col_name.'}', \$col_val, \$trigger);
-                                }
-                                if (\$action['type'] == 'js'):
-                            ?>
-                                <button class=\"button is-small is-info is-light\" onclick=\"<?= htmlspecialchars(\$trigger) ?>\"><?= \$action['label'] ?></button>
-                            <?php else: ?>
-                                <a href=\"<?= htmlspecialchars(\$trigger) ?>\" class=\"button is-small is-info is-light\"><?= \$action['label'] ?></a>
-                            <?php endif; endforeach; ?>
-                        </div>
-                    </td>
-                </tr>
-            <?php endforeach; ?>
-        </tbody>
-    </table>
-<?php
+        <?php endforeach; else: echo \"<tr><td colspan='10'>No records.</td></tr>\"; endif; ?>
+    </tbody></table></div>
+    <?php
+    if (!empty(\$configData['custom_js'])) echo \"<script>\" . \$configData['custom_js'] . \"\</script\>\";
 }
-
-require_once __DIR__.'/../template/footer.php';
+require_once BASE_DIR.'template/footer.php';
 ";
 
         $filename = "fast_mod_" . $moduleID . ".php";
-        if (file_put_contents(BASE_DIR . "view/" . $filename, $generatedCode)) {
+        $targetDir = BASE_DIR . "view/compiled_views/";
+        if (!is_dir($targetDir)) mkdir($targetDir, 0755, true);
+        
+        if (file_put_contents($targetDir . $filename, $generatedCode)) {
             $this->conn->ExecSQL("UPDATE crud_modules SET is_compiled = 1, use_fast_page = 1 WHERE id = ?", $moduleID);
-            return ["status" => true, "filename" => $filename];
+            return ["status" => true, "filename" => "compiled_views/" . $filename];
         } else {
-            return ["status" => false, "message" => "Failed to write file."];
+            return ["status" => false, "message" => ERR['COMPILE_FAILED']];
         }
     }
 }

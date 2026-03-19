@@ -8,7 +8,7 @@ final class Conn {
             $this->dbh = new PDO("$driver:host=".DB_HOST.";dbname=".DB_NAME, DB_USER, DB_PASS);
             $this->dbh->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         } catch(PDOException $e) {
-            $_SESSION['FERROR'] = "Connection failed: " . (DEBUG?$e->getMessage():"");
+            $_SESSION['FERROR'] = ERR['BADCON'] . (DEBUG ? ": " . $e->getMessage() : "");
             die();
         }
     }
@@ -21,7 +21,7 @@ final class Conn {
         if (!Util::C_CLEAN_SELECT($qry)) { $_SESSION['FERROR'] = ERR['UNCLEANSQL']; return 0; }
         if(!empty($param)) {
             if(!is_array($param)) {
-                if(strpos($param, '~') >= 0) $param = explode('~', $param);
+                $param = explode('~', (string)$param);
             }
             if(!is_array($param)) { $_SESSION['FERROR'] = ERR['PARAMERR']; return 0; }
             try {
@@ -51,7 +51,7 @@ final class Conn {
         if (!Util::C_CLEAN_SELECT($qry)) { $_SESSION['FERROR'] = ERR['UNCLEANSQL']; return 0; }
         if(!empty($param)) {
             if(!is_array($param)) {
-                if(strpos($param, '~') >= 0) $param = explode('~', $param);
+                $param = explode('~', (string)$param);
             }
             if(!is_array($param)) { $_SESSION['FERROR'] = ERR['PARAMERR']; return 0; }
             try {
@@ -79,7 +79,7 @@ final class Conn {
         if (!Util::C_CLEAN_SELECT($qry)) { $_SESSION['FERROR'] = ERR['UNCLEANSQL']; return 0; }
         if(!empty($param)) {
             if(!is_array($param)) {
-                if(strpos($param, '~') >= 0) $param = explode('~', $param);
+                $param = explode('~', (string)$param);
             }
             if(!is_array($param)) { $_SESSION['FERROR'] = ERR['PARAMERR']; return 0; }
             try {
@@ -107,7 +107,7 @@ final class Conn {
         if (!Util::C_CLEAN_UPDATE($qry)) { $_SESSION['FERROR'] = ERR['UNCLEANSQL']; return 0; }
         if(!empty($param)) {
             if(!is_array($param)) {
-                if(strpos($param, '~') >= 0) $param = explode('~', $param);
+                $param = explode('~', (string)$param);
             }
             if(!is_array($param)) { $_SESSION['FERROR'] = ERR['PARAMERR']; return 0; }
             try {

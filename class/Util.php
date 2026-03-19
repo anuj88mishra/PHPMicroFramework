@@ -14,7 +14,7 @@ final class Util {
     }
     public static function C_CLEAN_UPDATE($sql) {
         $sql = strtolower($sql);
-        if (preg_match("/;|\b(drop|truncate)\b/", $sql)) { return false; }
+        if (preg_match("/;|\b(drop table|drop database|truncate)\b/", $sql)) { return false; }
         return true;
     }
     public static function C_EMPTY($str) {

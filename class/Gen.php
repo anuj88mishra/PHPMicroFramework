@@ -11,6 +11,8 @@ class Gen extends HtmlClass{
     public $limit;
     public $offset;
     public $withSrch;
+    public $sortBy;
+    public $sortOrder;
 
     public $formTitle;
     public $formEnctype;
@@ -28,6 +30,8 @@ class Gen extends HtmlClass{
         $this->limit = 20;
         $this->offset = 0;
         $this->withSrch = 1;
+        $this->sortBy = "";
+        $this->sortOrder = "ASC";
         $this->formTitle = "Add/ Edit";
         $this->formEnctype = "";
         $this->ret = null;
@@ -59,14 +63,14 @@ class Gen extends HtmlClass{
     }
     public function view() {
         if (empty($this->sql) || empty($this->param) || empty($this->fields)) {
-            return $this->html."Mandatory parameters missing!"; 
+            return $this->html . ERR['PARAMERR']; 
         }
         $tblData = $this->conn->SQLFetchRow($this->sql, $this->param);
         if($tblData === 0) { 
-            return $this->html."<br />Problem while fetching data! Please inform IT Deptt.";
+            return $this->html . "<br />" . ERR['SQLERR'];
         }
         if (empty($tblData)) {
-            return $this->html."<br />No data to display!";
+            return $this->html . "<br />" . ERR['NOT_FOUND'];
         }
         $this->html .= "<div class='".$this->divClass."'>";
         $this->html .= "<table class='$this->tblClass' id='$this->tblId'><tbody>";
@@ -78,7 +82,7 @@ class Gen extends HtmlClass{
         return $this->html;
     }
     public function table() {
-        if (empty($this->sql) || empty($this->fields)) { return $this->html."Mandatory parameters missing!"; }
+        if (empty($this->sql) || empty($this->fields)) { return $this->html . ERR['PARAMERR']; }
         $srch = ""; $srch2 = ""; $pg = 1; $sqlWhere = ""; $i = 0;
         if (isset($_GET['pg'])) {
             $pg = $_GET['pg'];
@@ -90,50 +94,52 @@ class Gen extends HtmlClass{
         }
         if (!is_numeric($this->limit) || !is_numeric($this->offset)) { return $this->html."Invalid limit or offset provided"; }
         // Prepare search strings
-        if (isset($_GET['srch'])) {
-            $srch = $_GET['srch'];
-        }
+        $srch = $_GET['srch'] ?? "";
+        $searchData = $this->getSearchSql($srch);
+        $sqlWhere = $searchData['where'];
+        $srch2 = $searchData['params'];
+
         if ($this->withSrch) {
             // Make Search Box
             $this->html .= "<form class='$this->searchFormClass' action='' method='get'>";
-            $this->html .= "<div class='$this->searchControlClass'><input name='srch' id='srch' class='$this->searchInputClass' placeholder='Search' value='$srch'/></div>";
+            // Maintain other GET parameters (like id for dynamic_view.php)
+            foreach ($_GET as $key => $val) {
+                if ($key == 'srch' || $key == 'pg') continue;
+                $this->html .= "<input type='hidden' name='$key' value='".htmlspecialchars($val)."'/>";
+            }
+            $this->html .= "<div class='$this->searchControlClass'><input name='srch' id='srch' class='$this->searchInputClass' placeholder='Search' value='".htmlspecialchars($srch)."'/></div>";
             $this->html .= "<div class='$this->searchButtonControlClass'><button type='submit' id='searchButton' aria-label='Search Button' class='$this->searchButtonClass'>Search</button></div>";
             $this->html .= '</form>';
         }
-        if (!empty($_GET['srch'])) { 
-            foreach ($this->fields as $col => $caption) {
-                if (preg_match("/c_/", strtolower($col))) continue;
-                $srch2 .= "~".$srch;
-                if ($i++ == 0 ) {
-                    $sqlWhere .= " AND ( ";
-                } else {
-                    $sqlWhere .= " OR ";
-                }
-                
-                if (defined('DB_DRIVER') && DB_DRIVER == 'mysql') {
-                    $sqlWhere .= "CAST($col AS CHAR) LIKE CONCAT('%', ?, '%')";
-                } else {
-                    // Default to PostgreSQL syntax as per original framework design
-                    $sqlWhere .= "$col::varchar ILIKE '%' || ? || '%'";
-                }
-            }
-            $sqlWhere .= ")";
-            if (empty($this->param)) $srch2 = ltrim($srch2, '~');
-        }
+
+        // Prepare Order By
+        $sort = $_GET['sort'] ?? $this->sortBy;
+        $order = $_GET['order'] ?? $this->sortOrder;
+        $sqlOrder = $this->getSortSql($sort, $order);
+
         //Get array from SQL
-        // echo $sql.$sqlWhere;
-        // echo "<br />".$this->param.$srch2;
-        $tblData = $this->conn->SQLCursor($this->sql.$sqlWhere." LIMIT $this->limit OFFSET $this->offset", $this->param.$srch2);
-        if($tblData === 0) { return $this->html."<br />Problem while fetching data! Please inform IT Deptt."; }
-        // Get total Count without limit & offset by removing columns in select with count(1)
-        // print_r(preg_replace('/SELECT [\w, ()"\'<>=.\/?*|]* FROM /', 'SELECT count(1) FROM ', $this->sql.$sqlWhere));
+        $tblData = $this->conn->SQLCursor($this->sql.$sqlWhere.$sqlOrder." LIMIT $this->limit OFFSET $this->offset", $this->param.$srch2);
+        if($tblData === 0) { return $this->html . "<br />" . ERR['SQLERR']; }
+        
         $fullCnt = $this->conn->SQLFetch(preg_replace('/select [\w, ()"\'<>=.\/?*|]* from /', 'SELECT count(1) FROM ', strtolower($this->sql.$sqlWhere)), $this->param.$srch2);
-        if (empty($tblData)) { return $this->html."<br />No data to display!"; }
+        if (empty($tblData)) { return $this->html . "<br />" . ERR['NOT_FOUND']; }
         $this->html .= "Total records: $fullCnt<br />";
         $this->html .= "<div class='$this->divClass'>";
         $this->html .= "<table class='$this->tblClass' id='$this->tblId'><thead><tr>";
+        
+        // Build Base URL for sorting links
+        $urlParams = $_GET;
+        unset($urlParams['sort'], $urlParams['order'], $urlParams['pg']);
+        $baseUrl = parse_url($_SERVER["REQUEST_URI"], PHP_URL_PATH) . "?" . http_build_query($urlParams);
+
         foreach ($this->fields as $col => $caption) {
-            $this->html .= "<th>$caption</th>";
+            $newOrder = ($this->sortBy == $col && $this->sortOrder == 'ASC') ? 'desc' : 'asc';
+            $sortLink = $baseUrl . "&sort=$col&order=$newOrder";
+            $icon = "";
+            if ($this->sortBy == $col) {
+                $icon = $this->sortOrder == 'ASC' ? " <i class='fas fa-sort-up'></i>" : " <i class='fas fa-sort-down'></i>";
+            }
+            $this->html .= "<th><a href='$sortLink' class='has-text-dark'>$caption$icon</a></th>";
         }
         $this->html .= "</tr></thead>";
         $this->html .= "<tbody>";
@@ -177,11 +183,8 @@ class Gen extends HtmlClass{
         return $this->html;
     }
     public function form() {
-        /* if (empty($this->sql) || empty($this->param) || empty($this->fields)) {
-        *     return $this->html."Mandatory parameters missing!"; 
-        * } */
         if (empty($this->fields)) {
-            return $this->html."Mandatory parameters missing!"; 
+            return $this->html . ERR['PARAMERR']; 
         }
 
         /* Process submission */
@@ -196,11 +199,11 @@ class Gen extends HtmlClass{
                 if ($this->sql) {
                     $this->ret = $this->conn->ExecSQL($this->sql, implode('~',$this->param));
                     if ($this->ret) { 
-                        $this->notifyClass = "notification is-success is-light";
-                        $this->notifyMessage = "Add/ Update successful";
+                        $this->notifyClass = $this->notifySuccessClass;
+                        $this->notifyMessage = ERR['SAVE_SUCCESS'];
                     } else {
-                        $this->notifyClass = "notification is-danger is-light";
-                        $this->notifyMessage = "Add/ Update failed";
+                        $this->notifyClass = $this->notifyDangerClass;
+                        $this->notifyMessage = ERR['SQLERR'];
                     }
                 }
             }
@@ -219,16 +222,16 @@ class Gen extends HtmlClass{
         $this->html .= "<form class='".$this->tblClass."' id='".$this->tblId."' method='POST' action='".(isset($this->fields['actions']['submit']['link'])?$this->fields['actions']['submit']['link']:"#")."' ".(empty($this->formEnctype)?"":"enctype='".$this->formEnctype."'").">";
         foreach ($this->fields as $key => $value) {
             if ($key == "actions") continue;
-            if (empty($value['type'])) { $this->html .= "<div class='$this->fieldGroupClass'>Blank type for control!</div>"; continue; }
-            if (!in_array($value['type'],["text", "email", "date", "datetime-local", "password", "month", "week", "number", "textarea", "select", "file"])) { 
-                $this->html .= "<div class='$this->fieldGroupClass'>Type of control $value[type] not yet implemented!</div>"; 
+            if (empty($value['type'])) { $this->html .= "<div class='$this->fieldGroupClass'>" . ERR['REQVAL'] . "</div>"; continue; }
+            if (!in_array($value['type'],["text", "email", "tel", "date", "datetime-local", "password", "month", "week", "number", "textarea", "select", "file"])) { 
+                $this->html .= "<div class='$this->fieldGroupClass'>" . ERR['BADSQL'] . "</div>"; 
                 continue; 
             }
             if ($value['type'] == "datetime") $value["type"] = "datetime-local";
             if (empty($value['label_class'])) $value['label_class'] = "";
             if (empty($value['control_class'])) $value['control_class'] = "";
             $this->html .= "<div class='$this->fieldGroupClass'><label class='label $value[label_class]' for='$key'>".(isset($value['label'])?$value['label']:$key).(isset($value['req'])?'*':'')."</label><div class='$this->fieldControlClass'>";
-            if (in_array($value['type'],["text", "email", "date", "datetime-local", "password", "month", "week", "number", "file"])) {
+            if (in_array($value['type'],["text", "email", "tel", "date", "datetime-local", "password", "month", "week", "number", "file"])) {
                 $this->html .= "<input class='$this->fieldInputClass $value[control_class]' type='".$value['type']."' id='$key' name='$key' ";
                 if (!empty($value['attributes'])) {
                     foreach ($value['attributes'] as $attKey => $attValue) {
@@ -284,5 +287,46 @@ class Gen extends HtmlClass{
         $this->html .= "</form>";
         $this->html .= "</div></div>"; /* End Card Content and Card Div */
         return $this->html;
+    }
+
+    /**
+     * Generate Search SQL and parameters
+     */
+    public function getSearchSql($srch) {
+        $sqlWhere = ""; $params = []; $i = 0;
+        if (!empty($srch)) {
+            foreach ($this->fields as $col => $caption) {
+                if ($col == 'actions' || (is_array($caption) && isset($caption['type']) && $caption['type'] == 'file')) continue;
+                $params[] = $srch;
+                if ($i++ == 0 ) {
+                    $sqlWhere .= " WHERE ( ";
+                } else {
+                    $sqlWhere .= " OR ";
+                }
+                
+                if (defined('DB_DRIVER') && DB_DRIVER == 'mysql') {
+                    $sqlWhere .= "CAST($col AS CHAR) LIKE CONCAT('%', ?, '%')";
+                } else {
+                    $sqlWhere .= "CAST($col AS VARCHAR) ILIKE '%' || ? || '%'";
+                }
+            }
+            if ($i > 0) $sqlWhere .= ")";
+        }
+        return ['where' => $sqlWhere, 'params' => implode('~', $params)];
+    }
+
+    /**
+     * Generate Sort SQL
+     */
+    public function getSortSql($sort, $order = 'ASC') {
+        if (empty($sort)) return "";
+        $this->sortBy = $sort;
+        $this->sortOrder = strtoupper($order) == 'DESC' ? 'DESC' : 'ASC';
+        
+        // Basic validation: ensure sort column exists in fields keys or is 'id'
+        if (!isset($this->fields[$sort]) && $sort != 'id') return "";
+
+        $cleanSort = preg_replace('/[^a-zA-Z0-9_.]/', '', $sort);
+        return " ORDER BY $cleanSort $this->sortOrder";
     }
 }

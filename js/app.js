@@ -21,4 +21,4 @@ function JS_READY() {
     });
   }
 }
-document.addEventListener('DOMContentLoaded', JS_READY());
+document.addEventListener('DOMContentLoaded', JS_READY);

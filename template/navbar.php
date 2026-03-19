@@ -35,6 +35,11 @@ $isLoggedIn = !empty($_SESSION['USER']);
                 <div class="has-text-weight-bold"><?= $_SESSION['USER_NAME'] ?? $_SESSION['USER'] ?></div>
                 <div class="is-italic"><?= !empty($_SESSION['ROLES']) ? implode(', ', $_SESSION['ROLES']) : 'No Role' ?></div>
               </div>
+              <?php if (isset($_SESSION['ROLES']) && in_array('Administrator', $_SESSION['ROLES'])): ?>
+                <a class="button is-info is-light mr-3" href="<?=BASE_URL?>docs/README.md">
+                  Docs
+                </a>
+              <?php endif; ?>
               <a class="button is-light" href="<?=BASE_URL?>login/index.php?logout">
                 Logout
               </a>

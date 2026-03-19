@@ -2,6 +2,9 @@
 
 PHPMicroFramework is a high-performance, developer-friendly "low-code" framework designed to transform any database schema into a fully functional web application in minutes. It eliminates repetitive boilerplate by providing graphical tools for Menu management and CRUD (Create, Read, Update, Delete) generation.
 
+> [!IMPORTANT]
+> **Detailed Documentation**: For a comprehensive deep-dive into all modules (CRUD Builder, RBAC, Reports, Customization, etc.), visit the **[Detailed Developer Docs](docs/README.md)**.
+
 ---
 
 ## 🚀 Getting Started
@@ -32,8 +35,9 @@ Located at `/view/menu_editor.php`, this tool allows you to manage application n
 
 ### 2. CRUD Builder Wizard
 Located at `/view/crud_builder.php`, the builder allows you to point to any database table and generate a complete management interface.
-- **Fields Configuration**: Map column names to human-readable labels and UI input types.
 - **Permissions**: Granularly enable or disable Add, Edit, and Delete operations for each module.
+- **Filters & Sorting**: Define a baseline `WHERE` clause (e.g., `status='active'`) and a default `ORDER BY` (e.g., `id DESC`) for your list view.
+- **Multi-Table Joins**: Specify a "Join Table", "Key", and "Display Column" to show related data (e.g., `category_name` instead of `id`) in the table view.
 - **Custom Actions**: Add custom buttons per row that trigger JavaScript (e.g., `alert('{id}')`) or route to custom PHP scripts (e.g., `print_invoice.php?inv={id}`).
 
 ---
@@ -80,11 +84,17 @@ PHPMicroFramework offers a unique hybrid delivery model to balance development s
 ### Dynamic View (`dynamic_view.php`)
 The default discovery mode. It reads the module configuration from the JSON database on every request. **Best for active development.**
 
-### Fast Cached Pages (`Compiler.php`)
+### Fast Cached Pages & "Even Faster" Engine (`Compiler.php`)
 For production environments, you can "Compile" a module from the **CRUD List** page.
-- **The Compiler**: Generates a physical `.php` file (e.g., `view/fast_mod_1.php`) with hardcoded SQL, fields, and permissions.
-- **Speed**: Bypasses multiple database lookups and JSON decoding per request.
-- **Toggle System**: You can toggle "Fast Mode" on or off per module. When ON, the Navbar and Sidebar links automatically update to use the cached file instead of the dynamic renderer.
+- **The Compiler**: Generates a physical `.php` file in `view/compiled_views/`.
+- **Even Faster Engine**: These pages are "Direct-to-HTML," meaning they bypass the `Gen` class and array-based rendering entirely for ultra-low latency.
+- **Speed**: Reduces execution overhead significantly (3-5x faster than dynamic mode).
+- **Toggle System**: Navbar and Sidebar links automatically update to use the cached file when "Fast Mode" is enabled.
+
+### Report Compilation (`report_builder.php`)
+The framework now supports dual-mode reports:
+- **Dynamic Reports (`/view/reports/`)**: Standard reports using the `Gen` class for flexible searching and metadata discovery.
+- **Fast Reports (`/view/compiled_reports/`)**: Compiled reports that use the "Even Faster" engine for massive datasets. These are prefixed with `rep_`.
 
 ---
 

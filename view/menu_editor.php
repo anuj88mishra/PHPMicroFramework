@@ -7,7 +7,7 @@ $conn = new Conn();
 
 // Handle Form Submission for adding menu items
 if (isset($_POST['label'])) {
-    $parent = !empty($_POST['parent_id']) ? $_POST['parent_id'] : "NULL";
+    $parent = !empty($_POST['parent_id']) ? $_POST['parent_id'] : "0";
     if (isset($_GET['edit'])) {
         $conn->ExecSQL("UPDATE menus SET label = ?, link = ?, parent_id = ?, sort_order = ? WHERE id = ?", $_POST['label']."~".$_POST['link']."~".$parent."~".$_POST['sort_order']."~".$_GET['edit']);
         $_SESSION['NOTIFYMESSAGE'] = "Menu Item Updated";
@@ -63,7 +63,7 @@ $data = $conn->SQLCursor("SELECT m.id, m.label, m.link, COALESCE(p.label, 'Root'
                                 <select name="parent_id">
                                     <option value="">None (Top Level)</option>
                                     <?php 
-                                    $parents = $conn->SQLCursor("SELECT id, label FROM menus WHERE parent_id IS NULL");
+                                    $parents = $conn->SQLCursor("SELECT id, label FROM menus WHERE parent_id IS NULL OR parent_id = 0");
                                     foreach ($parents as $p) {
                                         $sel = (isset($editData['parent_id']) && $editData['parent_id'] == $p['id']) ? 'selected' : '';
                                         echo "<option value='{$p['id']}' $sel>{$p['label']}</option>";

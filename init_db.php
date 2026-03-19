@@ -58,6 +58,8 @@ try {
         id $idType,
         module_name VARCHAR(100) NOT NULL UNIQUE,
         table_name VARCHAR(100) NOT NULL,
+        default_where TEXT,
+        default_sort TEXT,
         config TEXT NOT NULL,
         is_compiled INT DEFAULT 0,
         use_fast_page INT DEFAULT 0,
@@ -66,28 +68,52 @@ try {
     $conn->ExecSQL($createModules);
     echo "[OK] CRUD Modules table verified.\n";
 
-    // 4. Create RBAC Tables
+    // 4. Create Reports Tables
+    $createReports = "
+    CREATE TABLE IF NOT EXISTS reports (
+        id $idType,
+        report_name VARCHAR(100) UNIQUE NOT NULL,
+        report_query TEXT NOT NULL,
+        config TEXT NOT NULL,
+        is_compiled TINYINT DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )";
+    $conn->ExecSQL($createReports);
+    echo "[OK] Reports table verified.\n";
+
+    $conn->ExecSQL("CREATE TABLE IF NOT EXISTS role_reports (
+        id $idType,
+        role_id INT,
+        report_id INT,
+        UNIQUE (role_id, report_id)
+    )");
+    echo "[OK] Role Reports mapping table verified.\n";
+
+    // 5. Create RBAC Tables
     $conn->ExecSQL("CREATE TABLE IF NOT EXISTS roles (
         id $idType,
         role_name VARCHAR(50) NOT NULL UNIQUE
     )");
 
     $conn->ExecSQL("CREATE TABLE IF NOT EXISTS user_roles (
+        id $idType,
         user_id INT,
         role_id INT,
-        PRIMARY KEY (user_id, role_id)
+        UNIQUE (user_id, role_id)
     )");
 
     $conn->ExecSQL("CREATE TABLE IF NOT EXISTS role_modules (
+        id $idType,
         role_id INT,
         module_id INT,
-        PRIMARY KEY (role_id, module_id)
+        UNIQUE (role_id, module_id)
     )");
 
     $conn->ExecSQL("CREATE TABLE IF NOT EXISTS role_menus (
+        id $idType,
         role_id INT,
         menu_id INT,
-        PRIMARY KEY (role_id, menu_id)
+        UNIQUE (role_id, menu_id)
     )");
     echo "[OK] RBAC Tables verified.\n";
 
@@ -98,7 +124,9 @@ try {
         ['Menu Editor', 'view/menu_editor.php', 2, 101],
         ['CRUD Builder', 'view/crud_builder.php', 2, 102],
         ['CRUD Modules', 'view/crud_list.php', 2, 103],
-        ['User Management', 'view/list.php', null, 50]
+        ['Security Management', 'view/security_dashboard.php', 2, 104],
+        ['Report Builder', 'view/report_builder.php', 2, 105],
+        ['User Management', 'view/dynamic_view.php?id=7', null, 50]
     ];
     foreach ($menuData as $m) {
         $exists = $conn->SQLFetch("SELECT count(1) FROM menus WHERE label = ?", $m[0]);
@@ -144,6 +172,13 @@ try {
     if (is_array($modules)) {
         foreach ($modules as $mod) {
             $conn->ExecSQL("INSERT INTO role_modules (role_id, module_id) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM role_modules WHERE role_id = ? AND module_id = ?)", "$adminRoleId~{$mod['id']}~$adminRoleId~{$mod['id']}");
+        }
+    }
+
+    $reports = $conn->SQLCursor("SELECT id FROM reports");
+    if (is_array($reports)) {
+        foreach ($reports as $rep) {
+            $conn->ExecSQL("INSERT INTO role_reports (role_id, report_id) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM role_reports WHERE role_id = ? AND report_id = ?)", "$adminRoleId~{$rep['id']}~$adminRoleId~{$rep['id']}");
         }
     }
     echo "[OK] Administrator permissions synced.\n";
