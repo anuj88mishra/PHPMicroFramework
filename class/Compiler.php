@@ -95,14 +95,25 @@ class Compiler {
                 $options_def = $val['options'] ?? '';
                 if (stripos($options_def, 'select') === 0) {
                     // Dynamic options need to be fetched at runtime in the generated file
+                    $escapedSqlDef = addslashes($options_def);
                     $formHtml .= "<?php 
-                        \$optData = \$conn->SQLCursor(\"$options_def\");
+                        \$sqlOpt = \"$escapedSqlDef\";
+                        foreach (\$_GET as \$gk => \$gv) {
+                            if (is_scalar(\$gv)) \$sqlOpt = str_replace('{'.\$gk.'}', addslashes((string)\$gv), \$sqlOpt);
+                        }
+                        if (isset(\$_SESSION['USER'])) \$sqlOpt = str_replace(['{USER}', '{UPDATE_USER}'], addslashes((string)\$_SESSION['USER']), \$sqlOpt);
+                        \$sqlOpt = str_replace(['{DATE}', '{UPDATE_DATE}'], date('Y-m-d'), \$sqlOpt);
+                        \$sqlOpt = str_replace(['{DATETIME}', '{UPDATE_DATETIME}'], date('Y-m-d H:i:s'), \$sqlOpt);
+                        \$sqlOpt = preg_replace(\"/'\\{[a-zA-Z0-9_\\-]+\\}'/\", \"''\", \$sqlOpt);
+                        \$sqlOpt = preg_replace('/\\{[a-zA-Z0-9_\\-]+\\}/', \"''\", \$sqlOpt);
+
+                        \$optData = \$conn->SQLCursor(\$sqlOpt);
                         if (\$optData) {
                             foreach (\$optData as \$row) {
                                 \$keys = array_keys(\$row);
                                 \$val = \$row[\$keys[0]];
                                 \$lbl = \$row[\$keys[1]] ?? \$val;
-                                \$sel = (isset(\$currentData['$key']) && \$currentData['$key'] == \$val) ? 'selected' : '';
+                                \$sel = (isset(\$currentData['$key']) && (string)\$currentData['$key'] === (string)\$val) ? 'selected' : '';
                                 echo \"<option value='\$val' \$sel>\$lbl</option>\";
                             }
                         }
@@ -110,7 +121,16 @@ class Compiler {
                 } else {
                     foreach (explode(',', $options_def) as $opt) {
                         $opt = trim($opt);
-                        $formHtml .= "<option value='$opt' <?= (isset(\$currentData['$key']) && \$currentData['$key'] == '$opt') ? 'selected' : '' ?>>$opt</option>";
+                        if ($opt === '' && $options_def === '') continue;
+                        if (str_contains($opt, ':')) {
+                            list($optVal, $optLbl) = explode(':', $opt, 2);
+                            $optVal = trim($optVal);
+                            $optLbl = trim($optLbl);
+                        } else {
+                            $optVal = $opt;
+                            $optLbl = $opt;
+                        }
+                        $formHtml .= "<option value='$optVal' <?= (isset(\$currentData['$key']) && (string)\$currentData['$key'] === '$optVal') ? 'selected' : '' ?>>$optLbl</option>";
                     }
                 }
                 $formHtml .= "</select></div>";
@@ -123,7 +143,11 @@ class Compiler {
         $formHtml .= "</div></div></form>";
 
         $generatedCode = "<?php
-require_once __DIR__.'/../../template/headerAuth.php';
+if (file_exists(__DIR__.'/../../template/headerAuth.php')) {
+    require_once __DIR__.'/../../template/headerAuth.php';
+} else {
+    require_once __DIR__.'/../template/headerAuth.php';
+}
 require_once BASE_DIR.'class/Conn.php';
 
 \$conn = new Conn();
@@ -131,6 +155,7 @@ require_once BASE_DIR.'class/Conn.php';
 \$autoCols = $varAutoCols;
 \$permissions = " . var_export($permissions, true) . ";
 \$customActions = " . var_export($customActions, true) . ";
+\$configData = " . var_export($configData, true) . ";
 \$isEditing = isset(\$_GET['edit']) && isset(\$permissions['allow_edit']);
 \$isAdding = isset(\$_GET['add']) && isset(\$permissions['allow_add']);
 
@@ -221,19 +246,21 @@ if (\$isAdding || \$isEditing) {
     \$selectSql = \"" . addslashes($selectSql) . "\";
     \$defaultWhere = \"" . addslashes($defaultWhere) . "\";
     \$defaultSort = \"" . addslashes($defaultSort) . "\";
-    
-    if (\$srch) {
-        \$searchCols = " . var_export($selectFields, true) . ";
-        \$sqlWhere = \" WHERE ( \";
-        foreach (\$searchCols as \$idx => \$sc) {
-            (\$idx == 0) ? '' : \$sqlWhere .= \" OR \";
-            \$sqlWhere .= \"CAST(\$sc AS CHAR) LIKE ?\";
-            \$srchParams[] = '%'.\$srch.'%';
-        }
-        \$sqlWhere .= \" ) \";
-    }
 
     if (\$defaultWhere) {
+        foreach (\$_GET as \$k => \$v) {
+            if (is_scalar(\$v)) {
+                \$defaultWhere = str_replace('{'.\$k.'}', addslashes((string)\$v), \$defaultWhere);
+            }
+        }
+        if (isset(\$_SESSION['USER'])) {
+            \$defaultWhere = str_replace('{USER}', addslashes((string)\$_SESSION['USER']), \$defaultWhere);
+        }
+        \$defaultWhere = str_replace('{DATE}', date('Y-m-d'), \$defaultWhere);
+        \$defaultWhere = str_replace('{DATETIME}', date('Y-m-d H:i:s'), \$defaultWhere);
+        \$defaultWhere = preg_replace(\"/'\\{[a-zA-Z0-9_\\-]+\\}'/\", \"''\", \$defaultWhere);
+        \$defaultWhere = preg_replace('/\\{[a-zA-Z0-9_\\-]+\\}/', \"''\", \$defaultWhere);
+
         if (\$sqlWhere) \$sqlWhere = str_replace(\"WHERE\", \"WHERE (\$defaultWhere) AND \", \$sqlWhere);
         else \$sqlWhere = \" WHERE \$defaultWhere \";
     }
@@ -270,8 +297,22 @@ if (\$isAdding || \$isEditing) {
         <?php endforeach; else: echo \"<tr><td colspan='10'>No records.</td></tr>\"; endif; ?>
     </tbody></table></div>
     <?php
-    if (!empty(\$configData['custom_js'])) echo \"<script>\" . \$configData['custom_js'] . \"\</script\>\";
 }
+
+if (!empty(\$configData['custom_php'])) {
+    \$customPhp = trim(\$configData['custom_php']);
+    \$cleanPhp = preg_replace('/^<\\?(php)?/i', '', \$customPhp);
+    \$cleanPhp = preg_replace('/\\?>$/', '', \$cleanPhp);
+    try {
+        eval(\$cleanPhp);
+    } catch (\\Throwable \$e) {
+        if (defined('DEBUG') && DEBUG) {
+            echo \"<div class='notification is-danger'>Custom PHP Error: \" . htmlspecialchars(\$e->getMessage()) . \"</div>\";
+        }
+    }
+}
+
+if (!empty(\$configData['custom_js'])) echo \"<script>\" . \$configData['custom_js'] . \"</script>\";
 require_once BASE_DIR.'template/footer.php';
 ";
 

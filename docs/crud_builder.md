@@ -11,9 +11,9 @@ Navigate to **System Admin -> CRUD Builder**.
     - **Field Configuration**:
         - **Label**: The display title for the form field and table header.
         - **Input Type**: Supports `text`, `number`, `email`, `tel`, `date`, `password` (auto-MD5), `textarea`, `select`, and `file`.
-        - **Default Filter & Sort**: Define a baseline `WHERE` clause (e.g., `active=1`) and `ORDER BY` (e.g., `id DESC`) for the module.
+        - **Default Filter & Sort**: Define a baseline `WHERE` clause (e.g., `active=1`) and `ORDER BY` (e.g., `id DESC`). Supports dynamic GET wildcards like `product_id = {prod_id}`, as well as session/date constants like `{USER}`, `{DATE}`, and `{DATETIME}`. When accessed with query parameters (e.g., `dynamic_view.php?id=3&prod_id=10`), wildcards are automatically replaced with sanitized parameter values and preserved across search, sorting, pagination, and action links.
         - **Multi-Table Joins**: Specify a "Join Table", "Key", and "Display Column" to show related labels (e.g. `role_name`) instead of IDs in the table view.
-        - **Default Values**: Use constants like `{USER}`, `{DATE}`, `{DATETIME}`, or `{UPDATE_USER}`, `{UPDATE_DATE}`, `{UPDATE_DATETIME}` for automatic tracking.
+        - **Default Values & Options**: For text fields, define default values including constants (`{USER}`, `{DATE}`, `{DATETIME}`, `{UPDATE_...}`) or any dynamic GET parameter (`{param}`). For `select` fields, specify static CSV options (e.g. `active, inactive` or `1:Admin, 2:User`) or dynamic SQL queries (e.g. `SELECT id, name FROM roles WHERE company_id = {company_id}`). Dynamic GET wildcards in SQL queries are automatically replaced at runtime based on incoming URL parameters.
         - **Validation Rules**: Add HTML5 validation attributes like `required`, `pattern`, or `min/max`.
         - **Display Override**: Inject custom HTML per column (e.g., `<a href="mailto:{email}">{name}</a>`) using `{column_name}` placeholders.
         - **Show in Table?**: Check whether this column should appear in the primary list view.
@@ -42,7 +42,22 @@ For advanced form interactions (validation, dependencies, or real-time calculati
   });
   ```
 
-## 4. Compilation: Dynamic vs. Fast Pages
+## 5. Custom Module PHP
+For server-side customizations, the builder includes a **"Custom Module PHP"** workspace at the bottom of Step 2.
+- **Server-Side Logic**: Execute custom PHP code during module rendering (e.g. data processing, custom summary widgets, security checks, or custom HTML output).
+- **Available Scope**: Operates with access to module context: `$conn` (database), `$module` (metadata), `$tableName`, `$gen`, `$tableData` (in list view), and `$currentData` (in edit view).
+- **Resilience**: Evaluated safely in a `try/catch` block with user-friendly error diagnostics in `DEBUG` mode.
+- **Persistence**: Saved in module configuration and executed in both **Dynamic View** and **Compiled Fast Pages**.
+- **Example**:
+  ```php
+  // Custom server-side summary alert
+  $pending = $conn->SQLFetch("SELECT count(1) FROM {$tableName} WHERE status = 'pending'");
+  if ($pending > 0) {
+      echo "<div class='notification is-warning'>Notice: {$pending} pending records awaiting review.</div>";
+  }
+  ```
+
+## 6. Compilation: Dynamic vs. Fast Pages
 By default, CRUD modules are served dynamically via [view/dynamic_view.php](file:///d:/gitClones/PHPMicroFramework/view/dynamic_view.php). This is great during development.
 For **production-grade performance**, you can **Compile** the module:
 1. Go to **System Admin -> CRUD Modules**.
@@ -51,7 +66,7 @@ For **production-grade performance**, you can **Compile** the module:
 
 The system generates a standalone, high-performance PHP file in `view/compiled_views/`. These "Even Faster" pages use a **Direct-to-HTML** engine that bypasses all array processing and class overhead during rendering.
 
-## 5. Automated Features
+## 7. Automated Features
 - **Search & Sort**: All list views include an integrated search bar and clickable, sortable column headers.
 - **Pagination**: Large datasets are automatically paginated using framework-wide settings.
 - **CSRF & Security**: Integrated protection for all data submission requests.

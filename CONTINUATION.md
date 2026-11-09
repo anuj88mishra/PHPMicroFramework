@@ -27,6 +27,9 @@ The `PHPMicroFramework` has reached a milestone where it can handle sophisticate
 ### 4. CRUD Builder Refinements
 *   **Module Editing**: You can now "Edit Definition" for any existing module. The wizard pre-populates all field settings, permissions, and custom actions.
 *   **Custom Action Placeholders**: Extended placeholder replacement allows any column in the row to be referenced in a button trigger (e.g., `process.php?ref={order_no}`).
+*   **Dynamic GET Wildcards in Default Filter & Options**: Default WHERE clauses and Field Configuration Default/Options (including SQL select lookup queries) support dynamic GET parameter wildcards (e.g. `product_id = {prod_id}`) and session/date constants (`{USER}`, `{DATE}`, `{DATETIME}`).
+*   **Custom Module PHP**: Added a server-side custom PHP editor in Step 2 of CRUD Builder, complementing Custom Module JavaScript, with safe execution in both Dynamic Views and Compiled Fast Pages.
+*   **Select & Textarea Edit Mode Fix**: Fixed `Gen.php` and `Compiler.php` so saved values are accurately marked as `selected="selected"` in dropdowns and rendered within `<textarea>` tags during Edit mode.
 
 ---
 

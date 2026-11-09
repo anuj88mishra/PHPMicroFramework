@@ -45,6 +45,18 @@ $tableName = $module['table_name'];
 
 $gen = new Gen();
 
+// Handle Record Deletion
+if (isset($_GET['delete']) && isset($permissions['allow_delete'])) {
+    $deleteId = $_GET['delete'];
+    $conn->ExecSQL("DELETE FROM $tableName WHERE id = ?", $deleteId);
+    $_SESSION['NOTIFYMESSAGE'] = ERR['DELETE_SUCCESS'];
+    $_SESSION['NOTIFYCLASS'] = $gen->notifySuccessClass;
+    $delParams = $_GET;
+    unset($delParams['delete']);
+    header("Location: dynamic_view.php?" . http_build_query($delParams));
+    exit();
+}
+
 // 1. Prepare Table Query
 $colMetadata = $conn->getTableColumns($tableName);
 $autoCols = [];
@@ -140,10 +152,26 @@ foreach ($fields as $key => $val) {
 
     $options_def = $val['options'] ?? '';
     if (!empty($options_def)) {
+        // Parse GET wildcards and session/date constants in Default/Options
+        $parsedOptionsDef = $options_def;
+        foreach ($_GET as $gk => $gv) {
+            if (is_scalar($gv)) {
+                $parsedOptionsDef = str_replace('{'.$gk.'}', addslashes((string)$gv), $parsedOptionsDef);
+            }
+        }
+        if (isset($_SESSION['USER'])) {
+            $parsedOptionsDef = str_replace(['{USER}', '{UPDATE_USER}'], addslashes((string)$_SESSION['USER']), $parsedOptionsDef);
+        }
+        $parsedOptionsDef = str_replace(['{DATE}', '{UPDATE_DATE}'], date('Y-m-d'), $parsedOptionsDef);
+        $parsedOptionsDef = str_replace(['{DATETIME}', '{UPDATE_DATETIME}'], date('Y-m-d H:i:s'), $parsedOptionsDef);
+
         if ($val['type'] == 'select') {
-            if (stripos($options_def, 'select') === 0) {
+            if (stripos($parsedOptionsDef, 'select') === 0) {
+                // Strip unreplaced placeholders for SQL
+                $sqlOpt = preg_replace("/'\{[a-zA-Z0-9_\-]+\}'/", "''", $parsedOptionsDef);
+                $sqlOpt = preg_replace('/\{[a-zA-Z0-9_\-]+\}/', "''", $sqlOpt);
                 // Execute SQL query for options
-                $optData = $conn->SQLCursor($options_def);
+                $optData = $conn->SQLCursor($sqlOpt);
                 $optArr = [];
                 if (is_array($optData)) {
                     foreach($optData as $row) {
@@ -159,18 +187,21 @@ foreach ($fields as $key => $val) {
             } else {
                 // CSV options
                 $optArr = [];
-                foreach(explode(',', $options_def) as $e) {
+                foreach(explode(',', $parsedOptionsDef) as $e) {
                     $e = trim($e);
-                    $optArr[$e] = $e;
+                    if ($e === '' && $options_def === '') continue;
+                    if (str_contains($e, ':')) {
+                        list($k, $v) = explode(':', $e, 2);
+                        $optArr[trim($k)] = trim($v);
+                    } else {
+                        $optArr[$e] = $e;
+                    }
                 }
                 $gen->fields[$key]['options'] = $optArr;
             }
         } else {
             // Text defaults
-            $def = $options_def;
-            if ($def === '{USER}' || $def === '{UPDATE_USER}') $def = $_SESSION['USER'] ?? '';
-            elseif ($def === '{DATE}' || $def === '{UPDATE_DATE}') $def = date('Y-m-d');
-            elseif ($def === '{DATETIME}' || $def === '{UPDATE_DATETIME}') $def = date('Y-m-d H:i:s');
+            $def = preg_replace('/\{[a-zA-Z0-9_\-]+\}/', '', $parsedOptionsDef);
             
             if ($isAdding) {
                 $gen->fields[$key]['attributes']['value'] = $def;
@@ -200,7 +231,10 @@ if ($isAdding || $isEditing) {
 echo "<div class='level'>";
 echo "<div class='level-left'><h1 class='title'>{$module['module_name']}</h1></div>";
 if (isset($permissions['allow_add']) && !$isEditing && !$isAdding) {
-    echo "<div class='level-right'><a href='dynamic_view.php?id=$moduleID&add' class='" . $gen->buttonPrimaryClass . "'>Add New</a></div>";
+    $addParams = $_GET;
+    $addParams['add'] = '';
+    $addUrl = "dynamic_view.php?" . http_build_query($addParams);
+    echo "<div class='level-right'><a href='" . htmlspecialchars($addUrl) . "' class='" . $gen->buttonPrimaryClass . "'>Add New</a></div>";
 }
 echo "</div>";
 
@@ -224,8 +258,11 @@ if ($isAdding) {
             }
         }
     }
+    $backParams = $_GET;
+    unset($backParams['add'], $backParams['edit']);
+    $backUrl = "dynamic_view.php?" . http_build_query($backParams);
     echo $gen->form();
-    echo "<div class='mt-4'><a href='dynamic_view.php?id=$moduleID' class='" . $gen->buttonLightClass . "'>Back to List</a></div>";
+    echo "<div class='mt-4'><a href='" . htmlspecialchars($backUrl) . "' class='" . $gen->buttonLightClass . "'>Back to List</a></div>";
 } elseif ($isEditing) {
     // 3. Prepare Form Config for Updating
     $editId = $_GET['edit'];
@@ -254,6 +291,7 @@ if ($isAdding) {
         if (!isset($gen->fields[$key]['attributes']['readonly'])) {
             if (isset($currentData[$key])) {
                  $gen->fields[$key]['attributes']['value'] = $currentData[$key];
+                 $gen->fields[$key]['value'] = $currentData[$key];
             }
         }
     }
@@ -287,9 +325,12 @@ if ($isAdding) {
         }
     }
     
+    $cancelParams = $_GET;
+    unset($cancelParams['add'], $cancelParams['edit']);
+    $cancelUrl = "dynamic_view.php?" . http_build_query($cancelParams);
     $gen->formTitle = "Edit " . $module['module_name'];
     echo $gen->form();
-    echo "<div class='mt-4'><a href='dynamic_view.php?id=$moduleID' class='" . $gen->buttonLightClass . "'>Cancel & Back to List</a></div>";
+    echo "<div class='mt-4'><a href='" . htmlspecialchars($cancelUrl) . "' class='" . $gen->buttonLightClass . "'>Cancel & Back to List</a></div>";
 
 } else {
     // 1. Handle Pagination
@@ -305,6 +346,24 @@ if ($isAdding) {
     $srchParams = $searchData['params'];
 
     if (!empty($defaultWhere)) {
+        // Replace wildcards with GET parameters (e.g. {prod_id})
+        foreach ($_GET as $k => $v) {
+            if (is_scalar($v)) {
+                $val = addslashes((string)$v);
+                $defaultWhere = str_replace('{'.$k.'}', $val, $defaultWhere);
+            }
+        }
+        // Support session/date wildcards if present
+        if (isset($_SESSION['USER'])) {
+            $defaultWhere = str_replace('{USER}', addslashes((string)$_SESSION['USER']), $defaultWhere);
+        }
+        $defaultWhere = str_replace('{DATE}', date('Y-m-d'), $defaultWhere);
+        $defaultWhere = str_replace('{DATETIME}', date('Y-m-d H:i:s'), $defaultWhere);
+
+        // Strip unreplaced placeholders cleanly: '{param}' -> '' or {param} -> ''
+        $defaultWhere = preg_replace("/'\{[a-zA-Z0-9_\-]+\}'/", "''", $defaultWhere);
+        $defaultWhere = preg_replace('/\{[a-zA-Z0-9_\-]+\}/', "''", $defaultWhere);
+
         if (!empty($sqlWhere)) {
             $sqlWhere = str_replace("WHERE", "WHERE ($defaultWhere) AND ", $sqlWhere);
         } else {
@@ -343,9 +402,13 @@ if ($isAdding) {
             <div class="<?= $gen->searchButtonControlClass ?>">
                 <button class="<?= $gen->searchButtonClass ?>" type="submit">Search</button>
             </div>
-            <?php if (!empty($srch)): ?>
+            <?php if (!empty($srch)): 
+                $clearParams = $_GET;
+                unset($clearParams['srch'], $clearParams['pg']);
+                $clearUrl = "dynamic_view.php?" . http_build_query($clearParams);
+            ?>
                 <div class="<?= $gen->searchButtonControlClass ?>">
-                    <a href="dynamic_view.php?id=<?= $moduleID ?>" class="<?= $gen->clearButtonClass ?>">Clear</a>
+                    <a href="<?= htmlspecialchars($clearUrl) ?>" class="<?= $gen->clearButtonClass ?>">Clear</a>
                 </div>
             <?php endif; ?>
         </form>
@@ -399,12 +462,18 @@ if ($isAdding) {
 
                             <td>
                                 <div class="buttons">
+                                    <?php 
+                                    $rowEditParams = $_GET;
+                                    $rowEditParams['edit'] = $row['id'];
+                                    $rowDelParams = $_GET;
+                                    $rowDelParams['delete'] = $row['id'];
+                                    ?>
                                     <?php if (isset($permissions['allow_edit']) && isset($row['id'])): ?>
-                                        <a href="dynamic_view.php?id=<?= $moduleID ?>&edit=<?= $row['id'] ?>" class="<?= $gen->buttonClass ?> <?= $gen->buttonSmallClass ?> <?= $gen->buttonLinkClass ?> is-light">Edit</a>
+                                        <a href="dynamic_view.php?<?= htmlspecialchars(http_build_query($rowEditParams)) ?>" class="<?= $gen->buttonClass ?> <?= $gen->buttonSmallClass ?> <?= $gen->buttonLinkClass ?> is-light">Edit</a>
                                     <?php endif; ?>
                                     
                                     <?php if (isset($permissions['allow_delete']) && isset($row['id'])): ?>
-                                        <a href="dynamic_view.php?id=<?= $moduleID ?>&delete=<?= $row['id'] ?>" class="<?= $gen->buttonClass ?> <?= $gen->buttonSmallClass ?> <?= $gen->buttonDangerClass ?> is-light" onclick="return confirm('Delete record?')">Del</a>
+                                        <a href="dynamic_view.php?<?= htmlspecialchars(http_build_query($rowDelParams)) ?>" class="<?= $gen->buttonClass ?> <?= $gen->buttonSmallClass ?> <?= $gen->buttonDangerClass ?> is-light" onclick="return confirm('Delete record?')">Del</a>
                                     <?php endif; ?>
 
                                     <?php foreach ($customActions as $action): 
@@ -460,6 +529,19 @@ if ($isAdding) {
         </nav>
     <?php endif; ?>
     <?php
+}
+
+if (!empty($configData['custom_php'])) {
+    $customPhp = trim($configData['custom_php']);
+    $cleanPhp = preg_replace('/^<\?(php)?/i', '', $customPhp);
+    $cleanPhp = preg_replace('/\?>$/', '', $cleanPhp);
+    try {
+        eval($cleanPhp);
+    } catch (\Throwable $e) {
+        if (defined('DEBUG') && DEBUG) {
+            echo "<div class='notification is-danger'>Custom PHP Error: " . htmlspecialchars($e->getMessage()) . "</div>";
+        }
+    }
 }
 
 if (!empty($configData['custom_js'])) {

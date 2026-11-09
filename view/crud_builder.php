@@ -28,7 +28,8 @@ if (isset($_POST['save_module'])) {
         'permissions' => $_POST['permissions'] ?? [],
         'custom_actions' => $_POST['custom_actions'] ?? [],
         'virtual_columns' => $_POST['virtual_columns'] ?? [],
-        'custom_js' => $_POST['custom_js'] ?? ''
+        'custom_js' => $_POST['custom_js'] ?? '',
+        'custom_php' => $_POST['custom_php'] ?? ''
     ];
     $default_where = $_POST['default_where'] ?? '';
     $default_sort = $_POST['default_sort'] ?? '';
@@ -89,7 +90,8 @@ if (isset($_POST['save_module'])) {
                 <div class="column">
                     <div class="<?= $gen->fieldGroupClass ?>">
                         <label class="<?= $gen->labelClass ?>">Default Filter (WHERE clause)</label>
-                        <div class="<?= $gen->fieldControlClass ?>"><input class="<?= $gen->fieldInputClass ?>" type="text" name="default_where" placeholder="status='active'" value="<?= $moduleData['default_where'] ?? '' ?>"></div>
+                        <div class="<?= $gen->fieldControlClass ?>"><input class="<?= $gen->fieldInputClass ?>" type="text" name="default_where" placeholder="status='active' or product_id = {prod_id}" value="<?= htmlspecialchars($moduleData['default_where'] ?? '') ?>"></div>
+                        <p class="help">Static filter or dynamic GET wildcards like <code>product_id = {prod_id}</code>. Session constants like <code>{USER}</code>, <code>{DATE}</code> are also supported.</p>
                     </div>
                 </div>
                 <div class="column">
@@ -145,7 +147,7 @@ if (isset($_POST['save_module'])) {
                                     </select>
                                 </div>
                             </td>
-                            <td><input class="input is-small" type="text" name="fields[<?= $cName ?>][options]" value="<?= $fCfg['options'] ?? '' ?>" placeholder="e.g. {USER}" title="Default value or select options"></td>
+                            <td><input class="input is-small" type="text" name="fields[<?= $cName ?>][options]" value="<?= $fCfg['options'] ?? '' ?>" placeholder="e.g. {USER} or SELECT id, name FROM tbl WHERE cat_id={cat_id}" title="Default value, select CSV, or SQL query with dynamic {param} wildcards"></td>
                             <td><input class="input is-small" type="text" name="fields[<?= $cName ?>][validation]" value="<?= $fCfg['validation'] ?? '' ?>" placeholder="e.g. pattern='[0-9]{10}'" title="HTML5 validation attributes"></td>
                             <td><input class="input is-small" type="text" name="fields[<?= $cName ?>][display_override]" value="<?= $fCfg['display_override'] ?? '' ?>" placeholder="e.g. <a href='...'>{<?= $cName ?>}</a>" title="Custom dynamic values using curly braces {column_name}"></td>
                             <td><input class="input is-small" type="text" name="fields[<?= $cName ?>][join_table]" value="<?= $fCfg['join_table'] ?? '' ?>" placeholder="e.g. roles"></td>
@@ -234,9 +236,14 @@ if (isset($_POST['save_module'])) {
             </script>
 
             <hr>
+            <h3 class="subtitle is-5">Custom Module PHP</h3>
+            <p class="is-size-7 mb-2">Write any module-specific PHP logic here. It will be executed on the server when the module view is rendered.</p>
+            <textarea class="textarea is-family-code is-size-7" name="custom_php" rows="8" placeholder="// Custom server-side PHP logic (e.g. data processing, additional validations, hooks, custom HTML)&#10;// echo '<div class=&quot;notification is-info&quot;>Custom notice</div>';"><?= htmlspecialchars($moduleConfig['custom_php'] ?? '') ?></textarea>
+
+            <hr>
             <h3 class="subtitle is-5">Custom Module JavaScript</h3>
             <p class="is-size-7 mb-2">Write any module-specific JS here. It will be injected before the closing <code>&lt;/body&gt;</code> tag.</p>
-            <textarea class="textarea is-family-code is-size-7" name="custom_js" rows="8" placeholder="document.querySelector('[name=my_field]').addEventListener('change', (e) => { ... });"><?= $moduleConfig['custom_js'] ?? '' ?></textarea>
+            <textarea class="textarea is-family-code is-size-7" name="custom_js" rows="8" placeholder="document.querySelector('[name=my_field]').addEventListener('change', (e) => { ... });"><?= htmlspecialchars($moduleConfig['custom_js'] ?? '') ?></textarea>
 
             <div class="buttons mt-6">
                 <button type="submit" name="save_module" class="<?= $gen->buttonPrimaryClass ?> is-fullwidth"><?= $editID ? 'Update Module Definition' : 'Save and Generate CRUD Module' ?></button>

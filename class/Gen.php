@@ -240,28 +240,38 @@ class Gen extends HtmlClass{
                 }
                 $this->html .= " />";
             } elseif ($value['type'] == "textarea") {
-                $this->html .= "<textarea class='$this->fieldInputClass $value[control_class]' type='".$value['type']."' id='$key' name='$key' ";
-                if (!empty($value['attributes'])) {
-                    foreach ($value['attributes'] as $attKey => $attValue) {
+                $textVal = $value['attributes']['value'] ?? $value['value'] ?? '';
+                $attrs = $value['attributes'] ?? [];
+                unset($attrs['value']);
+                $this->html .= "<textarea class='$this->fieldInputClass $value[control_class]' id='$key' name='$key' ";
+                if (!empty($attrs)) {
+                    foreach ($attrs as $attKey => $attValue) {
                         $this->html .= "$attKey= '$attValue' ";
                     }
                 }
-                $this->html .= "></textarea>";
+                $this->html .= ">" . htmlspecialchars($textVal) . "</textarea>";
             } elseif ($value['type'] == "select" ) {
+                $selectedVal = $value['attributes']['value'] ?? $value['value'] ?? null;
+                $attrs = $value['attributes'] ?? [];
+                unset($attrs['value']);
                 $this->html .= "<select class='$this->fieldInputClass $value[control_class]' id='$key' name='$key' ";
-                if (!empty($value['attributes'])) {
-                    foreach ($value['attributes'] as $attKey => $attValue) {
+                if (!empty($attrs)) {
+                    foreach ($attrs as $attKey => $attValue) {
                         $this->html .= "$attKey= '$attValue' ";
                     }
                 }
                 $this->html .= ">";
                 if (empty($value['options'])) continue;
                 foreach ($value['options'] as $sKey => $sVal) {
-                    $this->html .= "<option value='$sKey' ";
-                    if (is_array($sVal)) { 
-                        $this->html .= "selected='selected' >".$sVal[0]; 
-                    } else $this->html .= ">".$sVal; 
-                    $this->html .= "</option>";
+                    $optLabel = is_array($sVal) ? $sVal[0] : $sVal;
+                    $isSelected = false;
+                    if ($selectedVal !== null) {
+                        $isSelected = ((string)$selectedVal === (string)$sKey);
+                    } elseif (is_array($sVal)) {
+                        $isSelected = true;
+                    }
+                    $selAttr = $isSelected ? "selected='selected' " : "";
+                    $this->html .= "<option value='$sKey' $selAttr>$optLabel</option>";
                 }
                 $this->html .= "</select>";
             }
