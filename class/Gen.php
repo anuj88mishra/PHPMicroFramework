@@ -193,18 +193,30 @@ class Gen extends HtmlClass{
             if ($this->param) {
                 $this->param = explode('~', $this->param);
                 foreach ($this->param as $key => $value) {
-                    $this->param[$key] = $_POST[$value];
+                    $this->param[$key] = $_POST[$value] ?? '';
                 }
                 /* exit(implode('~',$this->param)); */
                 if ($this->sql) {
-                    $this->ret = $this->conn->ExecSQL($this->sql, implode('~',$this->param));
+                    $this->ret = $this->conn->ExecSQL($this->sql, $this->param);
                     if ($this->ret) { 
                         $this->notifyClass = $this->notifySuccessClass;
                         $this->notifyMessage = ERR['SAVE_SUCCESS'];
                     } else {
                         $this->notifyClass = $this->notifyDangerClass;
-                        $this->notifyMessage = ERR['SQLERR'];
+                        $this->notifyMessage = !empty($_SESSION['FERROR']) ? $_SESSION['FERROR'] : ERR['SQLERR'];
+                        unset($_SESSION['FERROR']);
                     }
+                }
+            }
+            if (empty($this->notifyMessage)) {
+                if (!empty($_SESSION['FERROR'])) {
+                    $this->notifyClass = $this->notifyDangerClass;
+                    $this->notifyMessage = $_SESSION['FERROR'];
+                    unset($_SESSION['FERROR']);
+                } elseif (!empty($_SESSION['NFERROR'])) {
+                    $this->notifyClass = $this->notifyDangerClass . " is-light";
+                    $this->notifyMessage = $_SESSION['NFERROR'];
+                    unset($_SESSION['NFERROR']);
                 }
             }
             $this->preNotify();

@@ -6,16 +6,14 @@ $conn = new Conn();
 
 $moduleID = $_GET['id'] ?? null;
 if (!$moduleID) {
-    header("Location: crud_list.php");
-    exit();
+    HtmlClass::redirect("crud_list.php");
 }
 
 // RBAC Check: Ensure user has a role that is mapped to this module
 if (empty($_SESSION['ROLE_IDS'])) {
     $_SESSION['NOTIFYMESSAGE'] = ERR['ACCESS_DENIED'];
-    $_SESSION['NOTIFYCLASS'] = $gen->notifyDangerClass;
-    header("Location: " . BASE_URL . "index.php");
-    exit();
+    $_SESSION['NOTIFYCLASS'] = 'notification is-danger';
+    HtmlClass::redirect(BASE_URL . "index.php");
 }
 
 $roleIds = $_SESSION['ROLE_IDS'];
@@ -24,9 +22,8 @@ $authCheck = $conn->SQLFetch("SELECT count(1) FROM role_modules WHERE module_id 
 
 if ($authCheck == 0) {
     $_SESSION['NOTIFYMESSAGE'] = ERR['ACCESS_DENIED'];
-    $_SESSION['NOTIFYCLASS'] = $gen->notifyDangerClass;
-    header("Location: " . BASE_URL . "index.php");
-    exit();
+    $_SESSION['NOTIFYCLASS'] = 'notification is-danger';
+    HtmlClass::redirect(BASE_URL . "index.php");
 }
 
 // Fetch Module Configuration
@@ -48,13 +45,14 @@ $gen = new Gen();
 // Handle Record Deletion
 if (isset($_GET['delete']) && isset($permissions['allow_delete'])) {
     $deleteId = $_GET['delete'];
-    $conn->ExecSQL("DELETE FROM $tableName WHERE id = ?", $deleteId);
-    $_SESSION['NOTIFYMESSAGE'] = ERR['DELETE_SUCCESS'];
-    $_SESSION['NOTIFYCLASS'] = $gen->notifySuccessClass;
+    $delRes = $conn->ExecSQL("DELETE FROM $tableName WHERE id = ?", $deleteId);
+    if ($delRes) {
+        $_SESSION['NOTIFYMESSAGE'] = ERR['DELETE_SUCCESS'];
+        $_SESSION['NOTIFYCLASS'] = $gen->notifySuccessClass;
+    }
     $delParams = $_GET;
     unset($delParams['delete']);
-    header("Location: dynamic_view.php?" . http_build_query($delParams));
-    exit();
+    HtmlClass::redirect("dynamic_view.php?" . http_build_query($delParams));
 }
 
 // 1. Prepare Table Query
@@ -123,102 +121,100 @@ $isAdding = isset($_GET['add']) && isset($permissions['allow_add']);
 
 if ($isAdding || $isEditing) {
     $gen->fields = []; // Reset fields to avoid scalar leftovers from table headers
-}
 
-foreach ($fields as $key => $val) {
-    if (in_array($key, $autoCols)) continue;
-    
-    if ($val['type'] == 'file') {
-        $gen->formEnctype = "multipart/form-data";
-    }
-
-    $gen->fields[$key] = [
-        "type" => $val['type'],
-        "label" => $val['label'],
-        "attributes" => []
-    ];
-
-    // Add validation rules from config
-    if (!empty($val['validation'])) {
-        $validation_str = $val['validation'];
-        // Parse key='value' or standalone key
-        preg_match_all('/(\w+)(?:=[\'"]([^\'"]*)[\'"]|)?/', $validation_str, $matches, PREG_SET_ORDER);
-        foreach ($matches as $m) {
-            $attr_name = $m[1];
-            $attr_val = (isset($m[2]) && $m[2] !== "") ? $m[2] : $attr_name;
-            $gen->fields[$key]['attributes'][$attr_name] = $attr_val;
+    foreach ($fields as $key => $val) {
+        if (in_array($key, $autoCols)) continue;
+        
+        if ($val['type'] == 'file') {
+            $gen->formEnctype = "multipart/form-data";
         }
-    }
 
-    $options_def = $val['options'] ?? '';
-    if (!empty($options_def)) {
-        // Parse GET wildcards and session/date constants in Default/Options
-        $parsedOptionsDef = $options_def;
-        foreach ($_GET as $gk => $gv) {
-            if (is_scalar($gv)) {
-                $parsedOptionsDef = str_replace('{'.$gk.'}', addslashes((string)$gv), $parsedOptionsDef);
+        $gen->fields[$key] = [
+            "type" => $val['type'],
+            "label" => $val['label'],
+            "attributes" => []
+        ];
+
+        // Add validation rules from config
+        if (!empty($val['validation'])) {
+            $validation_str = $val['validation'];
+            // Parse key='value' or standalone key
+            preg_match_all('/(\w+)(?:=[\'"]([^\'"]*)[\'"]|)?/', $validation_str, $matches, PREG_SET_ORDER);
+            foreach ($matches as $m) {
+                $attr_name = $m[1];
+                $attr_val = (isset($m[2]) && $m[2] !== "") ? $m[2] : $attr_name;
+                $gen->fields[$key]['attributes'][$attr_name] = $attr_val;
             }
         }
-        if (isset($_SESSION['USER'])) {
-            $parsedOptionsDef = str_replace(['{USER}', '{UPDATE_USER}'], addslashes((string)$_SESSION['USER']), $parsedOptionsDef);
-        }
-        $parsedOptionsDef = str_replace(['{DATE}', '{UPDATE_DATE}'], date('Y-m-d'), $parsedOptionsDef);
-        $parsedOptionsDef = str_replace(['{DATETIME}', '{UPDATE_DATETIME}'], date('Y-m-d H:i:s'), $parsedOptionsDef);
 
-        if ($val['type'] == 'select') {
-            if (stripos($parsedOptionsDef, 'select') === 0) {
-                // Strip unreplaced placeholders for SQL
-                $sqlOpt = preg_replace("/'\{[a-zA-Z0-9_\-]+\}'/", "''", $parsedOptionsDef);
-                $sqlOpt = preg_replace('/\{[a-zA-Z0-9_\-]+\}/', "''", $sqlOpt);
-                // Execute SQL query for options
-                $optData = $conn->SQLCursor($sqlOpt);
-                $optArr = [];
-                if (is_array($optData)) {
-                    foreach($optData as $row) {
-                        $keys = array_keys($row);
-                        if (count($keys) >= 2) {
-                            $optArr[$row[$keys[0]]] = $row[$keys[1]];
-                        } else {
-                            $optArr[$row[$keys[0]]] = $row[$keys[0]];
+        $options_def = $val['options'] ?? '';
+        if (!empty($options_def)) {
+            // Parse GET wildcards and session/date constants in Default/Options
+            $parsedOptionsDef = $options_def;
+            foreach ($_GET as $gk => $gv) {
+                if (is_scalar($gv)) {
+                    $parsedOptionsDef = str_replace('{'.$gk.'}', addslashes((string)$gv), $parsedOptionsDef);
+                }
+            }
+            if (isset($_SESSION['USER'])) {
+                $parsedOptionsDef = str_replace(['{USER}', '{UPDATE_USER}'], addslashes((string)$_SESSION['USER']), $parsedOptionsDef);
+            }
+            $parsedOptionsDef = str_replace(['{DATE}', '{UPDATE_DATE}'], date('Y-m-d'), $parsedOptionsDef);
+            $parsedOptionsDef = str_replace(['{DATETIME}', '{UPDATE_DATETIME}'], date('Y-m-d H:i:s'), $parsedOptionsDef);
+
+            if ($val['type'] == 'select') {
+                if (stripos($parsedOptionsDef, 'select') === 0) {
+                    // Strip unreplaced placeholders for SQL
+                    $sqlOpt = preg_replace("/'\{[a-zA-Z0-9_\-]+\}'/", "''", $parsedOptionsDef);
+                    $sqlOpt = preg_replace('/\{[a-zA-Z0-9_\-]+\}/', "''", $sqlOpt);
+                    // Execute SQL query for options
+                    $optData = $conn->SQLCursor($sqlOpt);
+                    $optArr = [];
+                    if (is_array($optData)) {
+                        foreach($optData as $row) {
+                            $keys = array_keys($row);
+                            if (count($keys) >= 2) {
+                                $optArr[$row[$keys[0]]] = $row[$keys[1]];
+                            } else {
+                                $optArr[$row[$keys[0]]] = $row[$keys[0]];
+                            }
                         }
                     }
-                }
-                $gen->fields[$key]['options'] = $optArr;
-            } else {
-                // CSV options
-                $optArr = [];
-                foreach(explode(',', $parsedOptionsDef) as $e) {
-                    $e = trim($e);
-                    if ($e === '' && $options_def === '') continue;
-                    if (str_contains($e, ':')) {
-                        list($k, $v) = explode(':', $e, 2);
-                        $optArr[trim($k)] = trim($v);
-                    } else {
-                        $optArr[$e] = $e;
+                    $gen->fields[$key]['options'] = $optArr;
+                } else {
+                    // CSV options
+                    $optArr = [];
+                    foreach(explode(',', $parsedOptionsDef) as $e) {
+                        $e = trim($e);
+                        if ($e === '' && $options_def === '') continue;
+                        if (str_contains($e, ':')) {
+                            list($k, $v) = explode(':', $e, 2);
+                            $optArr[trim($k)] = trim($v);
+                        } else {
+                            $optArr[$e] = $e;
+                        }
                     }
+                    $gen->fields[$key]['options'] = $optArr;
                 }
-                $gen->fields[$key]['options'] = $optArr;
-            }
-        } else {
-            // Text defaults
-            $def = preg_replace('/\{[a-zA-Z0-9_\-]+\}/', '', $parsedOptionsDef);
-            
-            if ($isAdding) {
-                $gen->fields[$key]['attributes']['value'] = $def;
-                if (stripos($options_def, '{UPDATE_') !== false || stripos($options_def, '{USER}') !== false || stripos($options_def, '{DATE}') !== false) {
+            } else {
+                // Text defaults
+                $def = preg_replace('/\{[a-zA-Z0-9_\-]+\}/', '', $parsedOptionsDef);
+                
+                if ($isAdding) {
+                    $gen->fields[$key]['attributes']['value'] = $def;
+                    if (stripos($options_def, '{UPDATE_') !== false || stripos($options_def, '{USER}') !== false || stripos($options_def, '{DATE}') !== false) {
+                        $gen->fields[$key]['attributes']['readonly'] = 'readonly';
+                    }
+                } elseif ($isEditing && stripos($options_def, '{UPDATE_') !== false) {
+                    // Force update value on edit
+                    $gen->fields[$key]['attributes']['value'] = $def;
                     $gen->fields[$key]['attributes']['readonly'] = 'readonly';
                 }
-            } elseif ($isEditing && stripos($options_def, '{UPDATE_') !== false) {
-                // Force update value on edit
-                $gen->fields[$key]['attributes']['value'] = $def;
-                $gen->fields[$key]['attributes']['readonly'] = 'readonly';
             }
         }
     }
-}
 
-// Add Submit Button
-if ($isAdding || $isEditing) {
+    // Add Submit Button
     $gen->fields['actions'] = [
         "submit" => [
             "type" => "submit",
@@ -246,7 +242,8 @@ if ($isAdding) {
             }
         }
         foreach ($fields as $key => $val) {
-            if ($val['type'] == 'file') {
+            if (($val['type'] ?? '') == 'file') {
+                $_POST[$key] = '';
                 if (isset($_FILES[$key]) && $_FILES[$key]['error'] == UPLOAD_ERR_OK) {
                     $uploadDir = __DIR__ . "/../uploads/";
                     if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
@@ -261,7 +258,13 @@ if ($isAdding) {
     $backParams = $_GET;
     unset($backParams['add'], $backParams['edit']);
     $backUrl = "dynamic_view.php?" . http_build_query($backParams);
-    echo $gen->form();
+    $formHtml = $gen->form();
+    if (isset($_POST['submit']) && $gen->ret) {
+        $_SESSION['NOTIFYMESSAGE'] = ERR['SAVE_SUCCESS'];
+        $_SESSION['NOTIFYCLASS'] = $gen->notifySuccessClass;
+        HtmlClass::redirect($backUrl);
+    }
+    echo $formHtml;
     echo "<div class='mt-4'><a href='" . htmlspecialchars($backUrl) . "' class='" . $gen->buttonLightClass . "'>Back to List</a></div>";
 } elseif ($isEditing) {
     // 3. Prepare Form Config for Updating
@@ -329,7 +332,13 @@ if ($isAdding) {
     unset($cancelParams['add'], $cancelParams['edit']);
     $cancelUrl = "dynamic_view.php?" . http_build_query($cancelParams);
     $gen->formTitle = "Edit " . $module['module_name'];
-    echo $gen->form();
+    $formHtml = $gen->form();
+    if (isset($_POST['submit']) && $gen->ret) {
+        $_SESSION['NOTIFYMESSAGE'] = ERR['UPDATE_SUCCESS'];
+        $_SESSION['NOTIFYCLASS'] = $gen->notifySuccessClass;
+        HtmlClass::redirect($cancelUrl);
+    }
+    echo $formHtml;
     echo "<div class='mt-4'><a href='" . htmlspecialchars($cancelUrl) . "' class='" . $gen->buttonLightClass . "'>Cancel & Back to List</a></div>";
 
 } else {
@@ -447,8 +456,14 @@ if ($isAdding) {
                                 $template = $fields[$sf]['display_override'] ?? '';
                                 if (!empty($template)) {
                                     $val = $template;
-                                    foreach ($row as $k => $v) $val = str_replace('{'.$k.'}', $v, $val);
+                                    foreach ($row as $k => $v) $val = str_replace('{'.$k.'}', (string)$v, (string)$val);
                                     echo "<td>$val</td>";
+                                } elseif (($fields[$sf]['type'] ?? '') === 'file' && !empty($val)) {
+                                    $fileUrl = preg_match('#^(https?://|/)#i', $val)
+                                        ? $val
+                                        : '../' . implode('/', array_map('rawurlencode', explode('/', ltrim($val, '/'))));
+                                    $fileName = basename($val);
+                                    echo "<td><a href=\"" . htmlspecialchars($fileUrl, ENT_QUOTES) . "\" target=\"_blank\" download=\"" . htmlspecialchars($fileName, ENT_QUOTES) . "\"><i class=\"fas fa-download mr-1\"></i>" . htmlspecialchars($fileName) . "</a></td>";
                                 } else {
                                     echo "<td>" . htmlspecialchars($val) . "</td>";
                                 }

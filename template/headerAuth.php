@@ -1,5 +1,9 @@
 <?php 
 session_start();
+if (!isset($GLOBALS['__appObBaseLevel'])) {
+    $GLOBALS['__appObBaseLevel'] = ob_get_level();
+    ob_start();
+}
 require_once __DIR__."/../config.php";
 require_once BASE_DIR."class/HtmlClass.php";
 date_default_timezone_set("Asia/Kolkata");
@@ -39,8 +43,7 @@ if (DEBUG) {
     if (empty($_SESSION['USER'])) {
         $_SESSION['NOTIFYMESSAGE'] = "Please login to access this resource";
         $_SESSION['NOTIFYCLASS'] = "notification is-danger is-light";
-        header("location:".BASE_URL."login/index.php");
-        exit();
+        HtmlClass::redirect(BASE_URL."login/index.php");
     }
     
     // System Admin Protection: Restrict core builder tools to 'Administrator' role
@@ -50,32 +53,7 @@ if (DEBUG) {
         if (!isset($_SESSION['ROLES']) || !in_array('Administrator', $_SESSION['ROLES'])) {
             $_SESSION['NOTIFYMESSAGE'] = "Access Denied: Administrator role required for this tool.";
             $_SESSION['NOTIFYCLASS'] = "notification is-danger";
-            header("location:".BASE_URL."index.php");
-            exit();
+            HtmlClass::redirect(BASE_URL."index.php");
         }
     }
-    if (isset($_SESSION['NOTIFYMESSAGE'])) {
-        $htmlClass = new HtmlClass();
-        $htmlClass->notifyClass = $_SESSION['NOTIFYCLASS'] ?? 'notification is-info';
-        $htmlClass->notifyMessage = $_SESSION['NOTIFYMESSAGE']; 
-        echo "<div class='$htmlClass->notifyClass'><button class='delete'></button>$htmlClass->notifyMessage</div>"; 
-        unset($_SESSION['NOTIFYCLASS']);
-        unset($_SESSION['NOTIFYMESSAGE']);
-    }
-    // Error Handling
-    // Fatal Errors on part of dev which would require further processing to stop
-    if (isset($_SESSION['FERROR'])) { 
-        $htmlClass = new HtmlClass();
-        $htmlClass->notifyClass = "notification is-danger";
-        $htmlClass->notifyMessage = $_SESSION['FERROR']; 
-        echo "<div class='$htmlClass->notifyClass'><button class='delete'></button>$htmlClass->notifyMessage</div>"; 
-        $_SESSION['FERROR'] = null; 
-    }
-    // Non-Fatal Errors/ Warnings to assist the user, further processing shall continue
-    if (isset($_SESSION['NFERROR'])) { 
-        $htmlClass = new HtmlClass();
-        $htmlClass->notifyClass = "notification is-danger is-light";
-        $htmlClass->notifyMessage = $_SESSION['NFERROR']; 
-        echo "<div class='$htmlClass->notifyClass'><button class='delete'></button>$htmlClass->notifyMessage</div>"; 
-        $_SESSION['NFERROR'] = null; 
-    }
+    echo "<div id='app-notifications'>" . HtmlClass::flushSessionNotifications() . "</div>";

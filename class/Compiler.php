@@ -79,7 +79,14 @@ class Compiler {
         $varAutoCols = var_export($autoCols, true);
         
         // Generate FORM HTML during compile-time
-        $formHtml = "<form method='POST' enctype='" . (str_contains($generatedCode ?? '', 'multipart/form-data') ? 'multipart/form-data' : '') . "'>";
+        $hasFileField = false;
+        foreach ($fields as $key => $val) {
+            if (!in_array($key, $autoCols) && ($val['type'] ?? '') === 'file') {
+                $hasFileField = true;
+                break;
+            }
+        }
+        $formHtml = "<form method='POST'" . ($hasFileField ? " enctype='multipart/form-data'" : "") . ">";
         $formHtml .= "<div class='card mb-5'><div class='card-header'><p class='card-header-title'>Manage $moduleName</p></div><div class='card-content'>";
         
         foreach ($fields as $key => $val) {
@@ -184,6 +191,8 @@ if (isset(\$permissions['allow_add']) && !\$isEditing && !\$isAdding) {
 echo \"</div>\";
 
 if (\$isAdding || \$isEditing) {
+    \$backParams = \$_GET; unset(\$backParams['add'], \$backParams['edit'], \$backParams['delete']);
+    \$backUrl = basename(__FILE__) . (!empty(\$backParams) ? '?' . http_build_query(\$backParams) : '');
     if (isset(\$_POST['submit'])) {
         // Handle MD5 for password fields
         foreach (" . var_export($fields, true) . " as \$k => \$v) {
@@ -193,18 +202,51 @@ if (\$isAdding || \$isEditing) {
         }
 
         if (\$isAdding) {
+            foreach (\$configData['fields'] ?? [] as \$fk => \$fv) {
+                if ((\$fv['type'] ?? '') == 'file') {
+                    \$_POST[\$fk] = '';
+                    if (isset(\$_FILES[\$fk]) && \$_FILES[\$fk]['error'] == UPLOAD_ERR_OK) {
+                        \$uploadDir = BASE_DIR . 'uploads/';
+                        if (!is_dir(\$uploadDir)) mkdir(\$uploadDir, 0755, true);
+                        \$filename = time() . '_' . basename(\$_FILES[\$fk]['name']);
+                        if (move_uploaded_file(\$_FILES[\$fk]['tmp_name'], \$uploadDir . \$filename)) {
+                            \$_POST[\$fk] = 'uploads/' . \$filename;
+                        }
+                    }
+                }
+            }
             \$sql = \"" . addslashes($insertSql) . "\";
             \$paramString = \"" . addslashes($insertParam) . "\";
             \$actualParams = [];
             foreach (explode('~', \$paramString) as \$p) \$actualParams[] = \$_POST[\$p] ?? '';
-            \$res = \$conn->ExecSQL(\$sql, implode('~', \$actualParams));
-            if (\$res) { \$_SESSION['NOTIFYMESSAGE'] = ERR['SAVE_SUCCESS']; \$_SESSION['NOTIFYCLASS'] = 'notification is-success'; header('Location: '.basename(__FILE__)); exit(); }
+            \$res = \$conn->ExecSQL(\$sql, \$actualParams);
+            if (\$res) {
+                \$_SESSION['NOTIFYMESSAGE'] = ERR['SAVE_SUCCESS'];
+                \$_SESSION['NOTIFYCLASS'] = 'notification is-success';
+                if (class_exists('HtmlClass')) HtmlClass::redirect(\$backUrl);
+                header('Location: ' . \$backUrl);
+                exit();
+            }
         } else {
             \$editId = \$_GET['edit'];
             \$currentData = \$conn->SQLFetchRow(\"SELECT * FROM $tableName WHERE id = ?\", \$editId);
             foreach (" . var_export($fields, true) . " as \$k => \$v) {
                 if ((\$v['type'] ?? '') == 'password' && empty(\$_POST[\$k])) {
                     \$_POST[\$k] = \$currentData[\$k] ?? '';
+                }
+            }
+            foreach (\$configData['fields'] ?? [] as \$fk => \$fv) {
+                if ((\$fv['type'] ?? '') == 'file') {
+                    if (isset(\$_FILES[\$fk]) && \$_FILES[\$fk]['error'] == UPLOAD_ERR_OK) {
+                        \$uploadDir = BASE_DIR . 'uploads/';
+                        if (!is_dir(\$uploadDir)) mkdir(\$uploadDir, 0755, true);
+                        \$filename = time() . '_' . basename(\$_FILES[\$fk]['name']);
+                        if (move_uploaded_file(\$_FILES[\$fk]['tmp_name'], \$uploadDir . \$filename)) {
+                            \$_POST[\$fk] = 'uploads/' . \$filename;
+                        }
+                    } else {
+                        \$_POST[\$fk] = \$currentData[\$fk] ?? '';
+                    }
                 }
             }
             \$sql = \"" . addslashes($updateSql) . "\";
@@ -214,8 +256,14 @@ if (\$isAdding || \$isEditing) {
                 if (\$p == 'edit_id') \$actualParams[] = \$editId;
                 else \$actualParams[] = \$_POST[\$p] ?? '';
             }
-            \$res = \$conn->ExecSQL(\$sql, implode('~', \$actualParams));
-            if (\$res) { \$_SESSION['NOTIFYMESSAGE'] = ERR['UPDATE_SUCCESS']; \$_SESSION['NOTIFYCLASS'] = 'notification is-success'; header('Location: '.basename(__FILE__)); exit(); }
+            \$res = \$conn->ExecSQL(\$sql, \$actualParams);
+            if (\$res) {
+                \$_SESSION['NOTIFYMESSAGE'] = ERR['UPDATE_SUCCESS'];
+                \$_SESSION['NOTIFYCLASS'] = 'notification is-success';
+                if (class_exists('HtmlClass')) HtmlClass::redirect(\$backUrl);
+                header('Location: ' . \$backUrl);
+                exit();
+            }
         }
     }
     
@@ -225,7 +273,7 @@ if (\$isAdding || \$isEditing) {
     }
     ?>
     $formHtml
-    <div class='mt-4'><a href='<?= basename(__FILE__) ?>' class='button is-light'>Back to List</a></div>
+    <div class='mt-4'><a href='<?= htmlspecialchars(\$backUrl) ?>' class='button is-light'>Back to List</a></div>
     <?php
 } else {
     // 1. Pagination & Search Logic
@@ -283,11 +331,26 @@ if (\$isAdding || \$isEditing) {
     <div class='table-container'><table class='table is-fullwidth is-striped'><thead><tr>
         <?php foreach (" . var_export($selectFields, true) . " as \$sf) echo \"<th>\".ucfirst(\$sf).\"</th>\"; ?>
         <th>Actions</th></tr></thead><tbody>
-        <?php if (\$data): foreach (\$data as \$row): ?>
+        <?php 
+        \$rootRel = file_exists(__DIR__ . '/../../template/headerAuth.php') ? '../../' : '../';
+        if (\$data): foreach (\$data as \$row): ?>
             <tr>
                 <?php foreach (" . var_export($selectFields, true) . " as \$sf): 
                     \$val = \$row[\$sf . '_display'] ?? \$row[\$sf] ?? '';
-                    echo \"<td>\" . htmlspecialchars(\$val) . \"</td>\";
+                    \$template = \$configData['fields'][\$sf]['display_override'] ?? '';
+                    if (!empty(\$template)) {
+                        \$val = \$template;
+                        foreach (\$row as \$k => \$v) \$val = str_replace('{'.\$k.'}', (string)\$v, (string)\$val);
+                        echo \"<td>\$val</td>\";
+                    } elseif ((\$configData['fields'][\$sf]['type'] ?? '') === 'file' && !empty(\$val)) {
+                        \$fileUrl = preg_match('#^(https?://|/)#i', \$val)
+                            ? \$val
+                            : \$rootRel . implode('/', array_map('rawurlencode', explode('/', ltrim(\$val, '/'))));
+                        \$fileName = basename(\$val);
+                        echo \"<td><a href=\\\"\" . htmlspecialchars(\$fileUrl, ENT_QUOTES) . \"\\\" target=\\\"_blank\\\" download=\\\"\" . htmlspecialchars(\$fileName, ENT_QUOTES) . \"\\\"><i class=\\\"fas fa-download mr-1\\\"></i>\" . htmlspecialchars(\$fileName) . \"</a></td>\";
+                    } else {
+                        echo \"<td>\" . htmlspecialchars(\$val) . \"</td>\";
+                    }
                 endforeach; ?>
                 <td><div class='buttons'>
                     <?php if (isset(\$permissions['allow_edit'])): ?><a href='?edit=<?= \$row['id'] ?>' class='button is-small is-link is-light'>Edit</a><?php endif; ?>
