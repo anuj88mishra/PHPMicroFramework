@@ -154,7 +154,8 @@ if ($isAdding) {
 
     foreach ($genFields as $key => $val) {
         if (in_array($key, $autoCols)) continue;
-        if (!isset($gen->fields[$key]['attributes']['readonly']) && isset($currentData[$key])) {
+        $options_def = $val['options'] ?? '';
+        if (stripos($options_def, '{UPDATE_') === false && isset($currentData[$key])) {
             $gen->fields[$key]['attributes']['value'] = $currentData[$key];
         }
     }

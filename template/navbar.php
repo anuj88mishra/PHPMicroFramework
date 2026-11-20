@@ -40,6 +40,9 @@ $isLoggedIn = !empty($_SESSION['USER']);
                   Docs
                 </a>
               <?php endif; ?>
+              <a class="button is-light mr-3" href="<?=BASE_URL?>view/change_password.php" title="Change Password">
+                <i class="fas fa-key mr-1"></i> Change Password
+              </a>
               <a class="button is-light" href="<?=BASE_URL?>login/index.php?logout">
                 Logout
               </a>

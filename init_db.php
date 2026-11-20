@@ -89,6 +89,28 @@ try {
     )");
     echo "[OK] Role Reports mapping table verified.\n";
 
+    // 4.1 Create Custom Pages Tables
+    $createPages = "
+    CREATE TABLE IF NOT EXISTS custom_pages (
+        id $idType,
+        page_name VARCHAR(100) UNIQUE NOT NULL,
+        page_slug VARCHAR(100) UNIQUE NOT NULL,
+        custom_php TEXT,
+        custom_js TEXT,
+        custom_html TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )";
+    $conn->ExecSQL($createPages);
+    echo "[OK] Custom Pages table verified.\n";
+
+    $conn->ExecSQL("CREATE TABLE IF NOT EXISTS role_pages (
+        id $idType,
+        role_id INT,
+        page_id INT,
+        UNIQUE (role_id, page_id)
+    )");
+    echo "[OK] Role Pages mapping table verified.\n";
+
     // 5. Create RBAC Tables
     $conn->ExecSQL("CREATE TABLE IF NOT EXISTS roles (
         id $idType,
@@ -126,7 +148,9 @@ try {
         ['CRUD Modules', 'view/crud_list.php', 2, 103],
         ['Security Management', 'view/security_dashboard.php', 2, 104],
         ['Report Builder', 'view/report_builder.php', 2, 105],
-        ['User Management', 'view/dynamic_view.php?id=7', null, 50]
+        ['Page Builder', 'view/page_builder.php', 2, 106],
+        ['User Management', 'view/dynamic_view.php?id=7', null, 50],
+        ['Change Password', 'view/change_password.php', null, 80]
     ];
     foreach ($menuData as $m) {
         $exists = $conn->SQLFetch("SELECT count(1) FROM menus WHERE label = ?", $m[0]);
@@ -179,6 +203,13 @@ try {
     if (is_array($reports)) {
         foreach ($reports as $rep) {
             $conn->ExecSQL("INSERT INTO role_reports (role_id, report_id) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM role_reports WHERE role_id = ? AND report_id = ?)", "$adminRoleId~{$rep['id']}~$adminRoleId~{$rep['id']}");
+        }
+    }
+
+    $pages = $conn->SQLCursor("SELECT id FROM custom_pages");
+    if (is_array($pages)) {
+        foreach ($pages as $p) {
+            $conn->ExecSQL("INSERT INTO role_pages (role_id, page_id) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM role_pages WHERE role_id = ? AND page_id = ?)", "$adminRoleId~{$p['id']}~$adminRoleId~{$p['id']}");
         }
     }
     echo "[OK] Administrator permissions synced.\n";

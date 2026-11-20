@@ -47,7 +47,7 @@ if (DEBUG) {
     }
     
     // System Admin Protection: Restrict core builder tools to 'Administrator' role
-    $adminPages = ['crud_builder.php', 'crud_list.php', 'menu_editor.php', 'compiler.php', 'security_dashboard.php', 'report_builder.php'];
+    $adminPages = ['crud_builder.php', 'crud_list.php', 'menu_editor.php', 'compiler.php', 'security_dashboard.php', 'report_builder.php', 'page_builder.php'];
     $currentPage = basename($_SERVER['PHP_SELF']);
     if (in_array($currentPage, $adminPages)) {
         if (!isset($_SESSION['ROLES']) || !in_array('Administrator', $_SESSION['ROLES'])) {

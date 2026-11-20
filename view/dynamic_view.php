@@ -291,7 +291,8 @@ if ($isAdding) {
     // Pre-populate the form attributes with current data
     foreach ($fields as $key => $val) {
         if (in_array($key, $autoCols)) continue;
-        if (!isset($gen->fields[$key]['attributes']['readonly'])) {
+        $options_def = $val['options'] ?? '';
+        if (stripos($options_def, '{UPDATE_') === false) {
             if (isset($currentData[$key])) {
                  $gen->fields[$key]['attributes']['value'] = $currentData[$key];
                  $gen->fields[$key]['value'] = $currentData[$key];
@@ -560,7 +561,7 @@ if (!empty($configData['custom_php'])) {
 }
 
 if (!empty($configData['custom_js'])) {
-    echo "<script>" . $configData['custom_js'] . "\</script\>";
+    echo "<script>" . $configData['custom_js'] . "</script>";
 }
 include __DIR__."/../template/footer.php";
 ?>

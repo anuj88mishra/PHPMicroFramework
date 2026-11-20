@@ -94,11 +94,22 @@ class Compiler {
             $type = $val['type'] ?? 'text';
             $label = $val['label'] ?? $key;
             
+            $validationAttrs = "";
+            if (!empty($val['validation'])) {
+                $validation_str = $val['validation'];
+                preg_match_all('/(\w+)(?:=[\'"]([^\'"]*)[\'"]|)?/', $validation_str, $matches, PREG_SET_ORDER);
+                foreach ($matches as $m) {
+                    $attr_name = $m[1];
+                    $attr_val = (isset($m[2]) && $m[2] !== "") ? $m[2] : $attr_name;
+                    $validationAttrs .= " " . htmlspecialchars($attr_name, ENT_QUOTES) . "='" . htmlspecialchars($attr_val, ENT_QUOTES) . "'";
+                }
+            }
+
             $formHtml .= "<div class='field'><label class='label'>$label</label><div class='control'>";
             if ($type == 'textarea') {
-                $formHtml .= "<textarea class='textarea' name='$key'><?= htmlspecialchars(\$currentData['$key'] ?? '') ?></textarea>";
+                $formHtml .= "<textarea class='textarea' name='$key'$validationAttrs><?= htmlspecialchars(\$currentData['$key'] ?? '') ?></textarea>";
             } elseif ($type == 'select') {
-                $formHtml .= "<div class='select is-fullwidth'><select name='$key'>";
+                $formHtml .= "<div class='select is-fullwidth'><select name='$key'$validationAttrs>";
                 $options_def = $val['options'] ?? '';
                 if (stripos($options_def, 'select') === 0) {
                     // Dynamic options need to be fetched at runtime in the generated file
@@ -142,7 +153,7 @@ class Compiler {
                 }
                 $formHtml .= "</select></div>";
             } else {
-                $formHtml .= "<input class='input' type='$type' name='$key' value='<?= htmlspecialchars(\$currentData['$key'] ?? '') ?>'>";
+                $formHtml .= "<input class='input' type='$type' name='$key' value='<?= htmlspecialchars(\$currentData['$key'] ?? '') ?>'$validationAttrs>";
             }
             $formHtml .= "</div></div>";
         }
