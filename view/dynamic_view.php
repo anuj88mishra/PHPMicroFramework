@@ -77,6 +77,8 @@ if (in_array('id', $actualColumns) && !in_array('id', $selectFields)) {
 
 // 1.1 Build Joins and Select Columns
 $selectCols = [];
+$searchCols = [];
+$sortColumnMap = [];
 $joinsSql = "";
 foreach ($queryFields as $f) {
     if (isset($fields[$f]['join_table']) && !empty($fields[$f]['join_table']) && !empty($fields[$f]['join_display'])) {
@@ -87,13 +89,25 @@ foreach ($queryFields as $f) {
         $joinsSql .= " LEFT JOIN $jTable AS $alias ON $tableName.$f = $alias.$jKey ";
         $selectCols[] = "$tableName.$f";
         $selectCols[] = "$alias.$jDisplay AS {$f}_display";
+        if (in_array($f, $selectFields) && ($fields[$f]['type'] ?? '') !== 'file') {
+            $searchCols[] = "$tableName.$f";
+            $searchCols[] = "$alias.$jDisplay";
+        }
+        $sortColumnMap[$f] = "$alias.$jDisplay";
     } else {
         $selectCols[] = "$tableName.$f";
+        if (in_array($f, $selectFields) && ($fields[$f]['type'] ?? '') !== 'file') {
+            $searchCols[] = "$tableName.$f";
+        }
+        $sortColumnMap[$f] = "$tableName.$f";
     }
 }
 
 $selectSql = "SELECT " . implode(', ', $selectCols) . " FROM $tableName $joinsSql";
 $gen->sql = $selectSql;
+$gen->tableName = $tableName;
+$gen->searchColumns = $searchCols;
+$gen->sortColumnMap = $sortColumnMap;
 $gen->fields = [];
 foreach ($selectFields as $sf) {
     // Check if label exists, else use column name

@@ -14,6 +14,10 @@ class Gen extends HtmlClass{
     public $sortBy;
     public $sortOrder;
 
+    public $tableName;
+    public $searchColumns;
+    public $sortColumnMap;
+
     public $formTitle;
     public $formEnctype;
     public $ret;
@@ -32,6 +36,9 @@ class Gen extends HtmlClass{
         $this->withSrch = 1;
         $this->sortBy = "";
         $this->sortOrder = "ASC";
+        $this->tableName = "";
+        $this->searchColumns = [];
+        $this->sortColumnMap = [];
         $this->formTitle = "Add/ Edit";
         $this->formEnctype = "";
         $this->ret = null;
@@ -312,13 +319,26 @@ class Gen extends HtmlClass{
     }
 
     /**
+     * Qualify an unqualified column name with $this->tableName when set
+     */
+    protected function qualifyColumn($col) {
+        if (!empty($this->tableName) && strpos($col, '.') === false) {
+            return $this->tableName . '.' . $col;
+        }
+        return $col;
+    }
+
+    /**
      * Generate Search SQL and parameters
      */
     public function getSearchSql($srch) {
         $sqlWhere = ""; $params = []; $i = 0;
         if (!empty($srch)) {
-            foreach ($this->fields as $col => $caption) {
-                if ($col == 'actions' || (is_array($caption) && isset($caption['type']) && $caption['type'] == 'file')) continue;
+            $colsToSearch = !empty($this->searchColumns) ? $this->searchColumns : array_keys($this->fields);
+            foreach ($colsToSearch as $col) {
+                if ($col == 'actions' || strpos($col, 'v_') === 0) continue;
+                if (isset($this->fields[$col]) && is_array($this->fields[$col]) && isset($this->fields[$col]['type']) && $this->fields[$col]['type'] == 'file') continue;
+                $qualifiedCol = $this->qualifyColumn($col);
                 $params[] = $srch;
                 if ($i++ == 0 ) {
                     $sqlWhere .= " WHERE ( ";
@@ -327,9 +347,9 @@ class Gen extends HtmlClass{
                 }
                 
                 if (defined('DB_DRIVER') && DB_DRIVER == 'mysql') {
-                    $sqlWhere .= "CAST($col AS CHAR) LIKE CONCAT('%', ?, '%')";
+                    $sqlWhere .= "CAST($qualifiedCol AS CHAR) LIKE CONCAT('%', ?, '%')";
                 } else {
-                    $sqlWhere .= "CAST($col AS VARCHAR) ILIKE '%' || ? || '%'";
+                    $sqlWhere .= "CAST($qualifiedCol AS VARCHAR) ILIKE '%' || ? || '%'";
                 }
             }
             if ($i > 0) $sqlWhere .= ")";
@@ -347,8 +367,10 @@ class Gen extends HtmlClass{
         
         // Basic validation: ensure sort column exists in fields keys or is 'id'
         if (!isset($this->fields[$sort]) && $sort != 'id') return "";
+        if (strpos($sort, 'v_') === 0) return "";
 
-        $cleanSort = preg_replace('/[^a-zA-Z0-9_.]/', '', $sort);
+        $mappedSort = $this->sortColumnMap[$sort] ?? $this->qualifyColumn($sort);
+        $cleanSort = preg_replace('/[^a-zA-Z0-9_.]/', '', $mappedSort);
         return " ORDER BY $cleanSort $this->sortOrder";
     }
 }

@@ -42,6 +42,7 @@ class Compiler {
 
         // Build Joins and Select Columns
         $selectCols = [];
+        $searchCols = [];
         $joinsSql = "";
         foreach ($queryFields as $f) {
             if (isset($fields[$f]['join_table']) && !empty($fields[$f]['join_table']) && !empty($fields[$f]['join_display'])) {
@@ -52,8 +53,15 @@ class Compiler {
                 $joinsSql .= " LEFT JOIN $jTable AS $alias ON $tableName.$f = $alias.$jKey ";
                 $selectCols[] = "$tableName.$f";
                 $selectCols[] = "$alias.$jDisplay AS {$f}_display";
+                if (in_array($f, $selectFields) && ($fields[$f]['type'] ?? '') !== 'file') {
+                    $searchCols[] = "$tableName.$f";
+                    $searchCols[] = "$alias.$jDisplay";
+                }
             } else {
                 $selectCols[] = "$tableName.$f";
+                if (in_array($f, $selectFields) && ($fields[$f]['type'] ?? '') !== 'file') {
+                    $searchCols[] = "$tableName.$f";
+                }
             }
         }
         $selectSql = "SELECT " . implode(', ', $selectCols) . " FROM $tableName $joinsSql";
@@ -292,17 +300,20 @@ if (\$isAdding || \$isEditing) {
     \$srch = \$_GET['srch'] ?? '';
     \$sqlWhere = ''; \$srchParams = [];
     if (\$srch) {
-        \$searchCols = " . var_export($selectFields, true) . ";
-        \$sqlWhere = \" WHERE ( \";
-        foreach (\$searchCols as \$idx => \$sc) {
-            (\$idx == 0) ? '' : \$sqlWhere .= \" OR \";
-            \$sqlWhere .= \"CAST(\$sc AS CHAR) LIKE ?\";
-            \$srchParams[] = '%'.\$srch.'%';
+        \$searchCols = " . var_export($searchCols, true) . ";
+        if (!empty(\$searchCols)) {
+            \$sqlWhere = \" WHERE ( \";
+            foreach (\$searchCols as \$idx => \$sc) {
+                (\$idx == 0) ? '' : \$sqlWhere .= \" OR \";
+                \$sqlWhere .= \"CAST(\$sc AS CHAR) LIKE ?\";
+                \$srchParams[] = '%'.\$srch.'%';
+            }
+            \$sqlWhere .= \" ) \";
         }
-        \$sqlWhere .= \" ) \";
     }
     
     \$selectSql = \"" . addslashes($selectSql) . "\";
+    \$joinsSql = \"" . addslashes($joinsSql) . "\";
     \$defaultWhere = \"" . addslashes($defaultWhere) . "\";
     \$defaultSort = \"" . addslashes($defaultSort) . "\";
 
@@ -329,13 +340,16 @@ if (\$isAdding || \$isEditing) {
     \$order = \$_GET['order'] ?? 'ASC';
     \$sqlOrder = '';
     if (\$sort) {
-        \$sqlOrder = \" ORDER BY \$sort \$order \";
+        \$cleanSort = preg_replace('/[^a-zA-Z0-9_.]/', '', \$sort);
+        if (strpos(\$cleanSort, '.') === false) \$cleanSort = '$tableName.' . \$cleanSort;
+        \$cleanOrder = strtoupper(\$order) === 'DESC' ? 'DESC' : 'ASC';
+        \$sqlOrder = \" ORDER BY \$cleanSort \$cleanOrder \";
     } elseif (\$defaultSort) {
         \$sqlOrder = \" ORDER BY \$defaultSort \";
     }
 
     \$data = \$conn->SQLCursor(\$selectSql . \$sqlWhere . \$sqlOrder . \" LIMIT \$limit OFFSET \$offset\", implode('~', \$srchParams));
-    \$totalCount = \$conn->SQLFetch(\"SELECT count(1) FROM $tableName \" . \$sqlWhere, implode('~', \$srchParams));
+    \$totalCount = \$conn->SQLFetch(\"SELECT count(1) FROM $tableName \" . \$joinsSql . \$sqlWhere, implode('~', \$srchParams));
 
     ?>
     <div class='box is-light mt-4'><form method='GET' class='field has-addons'><div class='control is-expanded'><input class='input' type='text' name='srch' placeholder='Search...' value='<?= htmlspecialchars(\$srch) ?>'></div><div class='control'><button class='button is-info' type='submit'>Search</button></div></form></div>
