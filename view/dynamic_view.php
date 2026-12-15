@@ -478,7 +478,7 @@ if ($isAdding) {
                                         ? $val
                                         : '../' . implode('/', array_map('rawurlencode', explode('/', ltrim($val, '/'))));
                                     $fileName = basename($val);
-                                    echo "<td><a href=\"" . htmlspecialchars($fileUrl, ENT_QUOTES) . "\" target=\"_blank\" download=\"" . htmlspecialchars($fileName, ENT_QUOTES) . "\"><i class=\"fas fa-download mr-1\"></i>" . htmlspecialchars($fileName) . "</a></td>";
+                                    echo "<td><a href=\"" . htmlspecialchars($fileUrl, ENT_QUOTES) . "\" target=\"_blank\" download=\"" . htmlspecialchars($fileName, ENT_QUOTES) . "\"><i class=\"fas fa-download mr-1\"></i></a></td>";
                                 } else {
                                     echo "<td>" . htmlspecialchars($val) . "</td>";
                                 }
@@ -508,9 +508,9 @@ if ($isAdding) {
 
                                     <?php foreach ($customActions as $action): 
                                         if (empty($action['label'])) continue;
-                                        $trigger = $action['trigger'];
+                                        $trigger = (string)($action['trigger'] ?? '');
                                         foreach ($row as $col_name => $col_val) {
-                                            $trigger = str_replace('{'.$col_name.'}', $col_val, $trigger);
+                                            $trigger = str_replace('{'.$col_name.'}', (string)($col_val ?? ''), $trigger);
                                         }
                                         if ($action['type'] == 'js'):
                                     ?>

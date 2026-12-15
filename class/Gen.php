@@ -273,26 +273,27 @@ class Gen extends HtmlClass{
                 $selectedVal = $value['attributes']['value'] ?? $value['value'] ?? null;
                 $attrs = $value['attributes'] ?? [];
                 unset($attrs['value']);
-                $this->html .= "<select class='$this->fieldInputClass $value[control_class]' id='$key' name='$key' ";
+                $this->html .= "<div class='select is-fullwidth $value[control_class]'><select id='$key' name='$key' ";
                 if (!empty($attrs)) {
                     foreach ($attrs as $attKey => $attValue) {
                         $this->html .= "$attKey= '$attValue' ";
                     }
                 }
                 $this->html .= ">";
-                if (empty($value['options'])) continue;
-                foreach ($value['options'] as $sKey => $sVal) {
-                    $optLabel = is_array($sVal) ? $sVal[0] : $sVal;
-                    $isSelected = false;
-                    if ($selectedVal !== null) {
-                        $isSelected = ((string)$selectedVal === (string)$sKey);
-                    } elseif (is_array($sVal)) {
-                        $isSelected = true;
+                if (!empty($value['options'])) {
+                    foreach ($value['options'] as $sKey => $sVal) {
+                        $optLabel = is_array($sVal) ? $sVal[0] : $sVal;
+                        $isSelected = false;
+                        if ($selectedVal !== null) {
+                            $isSelected = ((string)$selectedVal === (string)$sKey);
+                        } elseif (is_array($sVal)) {
+                            $isSelected = true;
+                        }
+                        $selAttr = $isSelected ? "selected='selected' " : "";
+                        $this->html .= "<option value='$sKey' $selAttr>$optLabel</option>";
                     }
-                    $selAttr = $isSelected ? "selected='selected' " : "";
-                    $this->html .= "<option value='$sKey' $selAttr>$optLabel</option>";
                 }
-                $this->html .= "</select>";
+                $this->html .= "</select></div>";
             }
             $this->html .= "</div></div>"; /* End Control and Group Div */
         }

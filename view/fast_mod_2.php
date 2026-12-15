@@ -229,9 +229,9 @@ if ($isAdding) {
 
                             <?php foreach ($customActions as $action): 
                                 if (empty($action['label'])) continue;
-                                $trigger = $action['trigger'];
+                                $trigger = (string)($action['trigger'] ?? '');
                                 foreach ($row as $col_name => $col_val) {
-                                    $trigger = str_replace('{'.$col_name.'}', $col_val, $trigger);
+                                    $trigger = str_replace('{'.$col_name.'}', (string)($col_val ?? ''), $trigger);
                                 }
                                 if ($action['type'] == 'js'):
                             ?>

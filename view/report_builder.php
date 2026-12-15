@@ -89,7 +89,7 @@ if (\$data) {
         foreach (\$fields as \$k => \$label) echo \"<td>\" . htmlspecialchars(\$row[\$k] ?? '') . \"</td>\";
         echo \"<td><div class='buttons'>\";
         foreach (\$config['custom_actions'] ?? [] as \$act) {
-            \$trig = \$act['trigger']; foreach (\$row as \$rk => \$rv) \$trig = str_replace('{'.\$rk.'}', \$rv, \$trig);
+            \$trig = (string)(\$act['trigger'] ?? ''); foreach (\$row as \$rk => \$rv) \$trig = str_replace('{'.\$rk.'}', (string)(\$rv ?? ''), \$trig);
             echo \"<a href='\$trig' class='button is-small is-info is-light'>\$act[label]</a>\";
         }
         echo \"</div></td></tr>\";
@@ -137,7 +137,7 @@ echo \"<div class='level'><div class='level-left'><h1 class='title'>\$report_nam
 <?php if (\$data): foreach (\$data as \$row): ?>
 <tr><?php foreach (\$gen->fields as \$k => \$l) echo \"<td>\".htmlspecialchars(\$row[\$k]??'').\"</td>\"; ?>
 <td><div class='buttons'>
-<?php foreach (\$config['custom_actions'] ?? [] as \$act): \$t = \$act['trigger']; foreach (\$row as \$rk => \$rv) \$t = str_replace('{'.\$rk.'}', \$rv, \$t); ?>
+<?php foreach (\$config['custom_actions'] ?? [] as \$act): \$t = (string)(\$act['trigger'] ?? ''); foreach (\$row as \$rk => \$rv) \$t = str_replace('{'.\$rk.'}', (string)(\$rv ?? ''), \$t); ?>
 <a href='<?= \$t ?>' class='button is-small is-info is-light'><?= \$act['label'] ?></a>
 <?php endforeach; ?></div></td></tr>
 <?php endforeach; else: echo \"<tr><td colspan='20'>No data</td></tr>\"; endif; ?>
